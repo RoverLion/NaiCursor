@@ -53,7 +53,7 @@ Windows 上右键单击任务栏右下角的奶蛙头像，Mac 上点按菜单�
 发现问题或有新动作想看？欢迎[提个 Issue](https://github.com/RoverLion/TailCursor/issues/new)！
 
 <details>
-<summary>☕ 如果用得开心，欢迎请作者喝杯咖啡 😀</summary>
+<summary>☕ 如果用得开心，欢迎请作者喝杯Copy 😀</summary>
 
 赞赏完全自愿，不影响任何功能的使用，提 Issue 也不需要付费。
 
