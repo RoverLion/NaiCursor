@@ -61,7 +61,7 @@ public:
         motion.setIdlePacks(has(pet::Grin,pet::LaughFold)&&has(pet::Slap,pet::Side),has(pet::Stare,pet::Glance));
         motion.setExtras(has(pet::Guard,pet::Guard),has(pet::Sit1,pet::Lie4),has(pet::Hear1,pet::Hear4));
         motion.setArms(has(pet::Cheer1,pet::Hold4));
-        motion.setExpanded(complete());
+        motion.setExpanded(has(pet::Idle,pet::Arc2),has(pet::Return1,pet::Bob6));
     }
     bool load(NSString *folder,int size) {
         if (!folder.length) return false;

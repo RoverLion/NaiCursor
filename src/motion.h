@@ -21,8 +21,9 @@ enum Pose { Idle, Step1, Step2, Step3, Step4, Tap, Grab, Call, Sit, Sleep, Dizzy
             Stride1,Stride2,Stride3,Stride4,
             Drive1,Drive2,Drive3,Drive4,
             Strike1,Strike2,
-            Arc1,Arc2 };
-static_assert(Arc2+1==poseCount);
+            Arc1,Arc2,Return1,Return2,Return3,Return4,
+            SitUp1,SitUp2,SitUp3,SitUp4,Bob1,Bob2,Bob3,Bob4,Bob5,Bob6 };
+static_assert(Bob6+1==poseCount);
 struct Rect { int l,t,r,b; };
 struct View {
     static constexpr unsigned Animate=1;
@@ -37,12 +38,13 @@ struct View {
 
 class Motion {
     static constexpr double pi=3.141592653589793;
-    static constexpr Ms laughLength=5000;
+    static constexpr int gestureLength=2120;
+    Ms laughDuration() const {return transitions?5750:5000;}
     static constexpr Ms noLaugh=~Ms(0);
     std::minstd_rand rng{1};
     bool laughPack=false,lookPack=false,checked=false;
     bool guardPack=false,restPack=false,hearPack=false,arms=false;
-    bool expanded=false,manual=false;
+    bool expanded=false,transitions=false,manual=false;
     double pace=0,strokeX=0,strokeY=0,priorX=0,priorY=0,sideVelocity=0,load=0;
     int anchorX=0,anchorY=0;
     Ms coolDown=0,gripAt=0;
@@ -120,28 +122,41 @@ class Motion {
         else {strokeX=strokeY=0;return;}
         lastTurn=now;priorX=strokeX/distance;priorY=strokeY/distance;
         strokeX=strokeY=0;
-        if(turns>=5){turns=0;coolDown=now+2500;action(now,Finger1,1610);}
+        if(turns>=5){turns=0;action(now,Finger1,gestureLength);}
     }
-    static int gesture(Ms t){
-        // Settle the stare first, accent the extension, then pull back.
-        constexpr int reach[]={Finger1,Finger2,Finger3,Finger4,Finger5,Finger6,Finger7,Finger8};
-        if(t<480)return reach[t/60];
-        if(t<1190)return Finger7;
-        return reach[std::min<Ms>(6,(1610-t)/60)];
+    int gesture(Ms t)const{
+        // Turn first, then extend once. Finger4 is higher than Finger5 and
+        // Finger8 changes the scale of the whole body, so neither is a tween.
+        if(transitions&&t<160)return t<75?Return3:Return2;
+        if(t<230)return Finger1;
+        if(t<300)return Finger2;
+        if(t<375)return Finger3;
+        if(t<450)return Finger5;
+        if(t<540)return Finger6;
+        if(t<1200)return Finger7;
+        if(t<1300)return Finger6;
+        if(t<1390)return Finger5;
+        if(t<1480)return Finger3;
+        if(t<1580)return Finger2;
+        if(t<1690)return Finger1;
+        if(!transitions)return t<1890?Finger1:Idle;
+        return t<1780?Return1:t<1880?Return2:t<1990?Return3:Return4;
     }
     int swing(Ms t,double& angle,double& slide,double& rise) const {
         if(!expanded){
             constexpr int cycle[]={Hear2,Hear3,Hear2,Hear4};
             return t<150||t>=2250?Hear1:cycle[((t-150)/150)%4];
         }
-        if(t<150)return t<75?Hear1:Sway1;
-        if(t>=2550)return t<2625?Sway1:Hear1;
-        const double phase=double(t-150)*2*pi/600.;
+        const int low=transitions?Bob1:Sway1;
+        if(t<150)return t<75?Hear1:low;
+        if(t>=2550)return t<2625?low:Hear1;
+        const double phase=(double(t-150)-30.)*2*pi/600.;
         const double wave=std::sin(phase);
-        // Shoulder and pelvis counter-rotate. Anchor the toes during the lean.
-        angle=5*wave;slide=-.048*wave;rise=-.012*wave*wave;
-        constexpr int cycle[]={Sway2,Sway3,Sway4,Sway4,Sway3,Sway2,Sway5,Sway6,Sway6,Sway5};
-        return cycle[((t-150)/60)%10];
+        // Let the raised arms lead. Keep the feet planted under the hips.
+        angle=2.1*wave;slide=-.016*wave;rise=-.004*wave*wave;
+        constexpr int cycle[]={Bob2,Bob3,Bob4,Bob4,Bob3,Bob2,Bob5,Bob6,Bob6,Bob5};
+        constexpr int legacy[]={Sway2,Sway3,Sway3,Sway3,Sway2,Sway2,Sway5,Sway5,Sway5,Sway2};
+        return (transitions?cycle:legacy)[((t-150)/60)%10];
     }
     int laughPose(Ms elapsed,double& angle)const{
         // The second laugh loses balance. The roll ends seated instead of
@@ -162,11 +177,18 @@ class Motion {
                 {3000,LaughOpen},{3080,Roar1},{3170,LaughUp},{3250,LaughPeak},
                 {3370,Roar2},{3470,Roll1},{3570,Stagger},{3680,Roll2},
                 {3770,Topple},{3870,Roll3},{4000,Roll4},{4160,Back},{4260,Roll4},
-                {4380,Side},{4490,Roll4},{4610,Roll3},{4740,Roll2},{4870,Lie1},{5000,Sit}
+                {4380,Side},{4490,Roll4}
             };
-            const double breathing=std::sin(pi*double(elapsed)/laughLength);
+            const double breathing=std::sin(pi*double(elapsed)/laughDuration())*
+                (1.-smooth((double(elapsed)-4300.)/550.));
             angle=breathing*((elapsed<3600?2.6:4.8)*std::sin(elapsed*.033)+1.5*std::sin(elapsed*.012));
             for(auto k:acting)if(elapsed<k.end)return k.frame;
+            if(!transitions)return elapsed<4610?Roll3:elapsed<4740?Roll2:elapsed<4870?Sit4:Sit;
+            // Rock up on the hips, plant a palm, lower the feet and relax.
+            // Stay seated instead of borrowing the lean into the sleeping pose.
+            constexpr Key settle[]={{4680,Roll3},{4850,SitUp1},{5060,SitUp2},
+                                    {5280,SitUp3},{5520,SitUp4}};
+            for(auto k:settle)if(elapsed<k.end)return k.frame;
             return Sit;
         }
         static constexpr Key sequence[]={
@@ -183,6 +205,7 @@ class Motion {
         return Sit;
     }
     static int restIndex(int p){
+        if(p>=SitUp1&&p<=SitUp4)return 5;
         if(p==Roll4||p==Roll3)return 8;
         if(p==Roll2)return 5;
         if(p==Sleep)return 10;
@@ -237,18 +260,18 @@ class Motion {
 public:
     void reset(){
         auto saved=rng;bool laughs=laughPack,looks=lookPack;
-        bool guard=guardPack,rest=restPack,hear=hearPack,useArms=arms,full=expanded;
+        bool guard=guardPack,rest=restPack,hear=hearPack,useArms=arms,full=expanded,extra=transitions;
         *this=Motion{};rng=saved;setIdlePacks(laughs,looks);setExtras(guard,rest,hear);setArms(useArms);
-        setExpanded(full);
+        setExpanded(full,extra);
     }
     void seed(unsigned value){rng.seed(value);}
     void setExtras(bool guard,bool rest,bool hear){guardPack=guard;restPack=rest;hearPack=hear;}
     void setArms(bool enabled){arms=enabled;}
-    void setExpanded(bool enabled){expanded=enabled;}
+    void setExpanded(bool enabled,bool extra=true){expanded=enabled;transitions=enabled&&extra;}
     void perform(int index){
         if(index==0||index==1)preview(index==1);
         else if(index==2)listen();
-        else if(index==3&&expanded)queued=Finger1;
+        else if(index==3&&expanded&&!(effect==Finger1&&before<until))queued=Finger1;
     }
     void listen(){if(hearPack)queued=Hear1;}
     void setIdlePacks(bool laughs,bool looks){
@@ -317,7 +340,7 @@ public:
         if(fresh)activity(now);
         else if(dx||dy){
             const bool previewJitter=manual&&std::hypot(double(mx-anchorX),double(my-anchorY))<=std::max(7.,size*.22)
-                &&now-active<(laughAt!=noLaugh?laughLength:heardAt!=noLaugh?2700:1640);
+                &&now-active<(laughAt!=noLaugh?laughDuration():heardAt!=noLaugh?2700:1640);
             if(!previewJitter&&restPack&&!wakeStage&&now>=until&&!scroll&&restIndex(pose)>0){
                 standUp(now,false);
             }else if(!restPack&&now-active>=12000&&now>=until&&!scroll)action(now,Jump,420);
@@ -360,7 +383,7 @@ public:
         if(queued){
             activity(now);scroll=pendingWheel=0;until=0;recover=stepUntil=0;raised=0;cancelHold();
             const auto ready=standUp(now,true);
-            if(queued==Finger1)action(now,Finger1,1610);
+            if(queued==Finger1)action(now,Finger1,gestureLength);
             else if(queued==Grin)laughAt=ready;
             else if(queued==Hear1)heardAt=ready;
             else {holdAt=ready;glanceAt=ready+400;}
@@ -381,15 +404,20 @@ public:
                 }
             }
         }
-        const bool laughing=now>=laughAt && now-laughAt<laughLength;
+        const bool laughing=now>=laughAt && now-laughAt<laughDuration();
         const Ms hearLength=expanded?2700:2400;
         const bool hearing=now>=heardAt && now-heardAt<hearLength;
         const bool standing=glanceAt!=noLaugh&&age<11000;
         const bool looking=standing&&now>=glanceAt&&now-glanceAt<1200;
         if(wakeStage&&now>=riseEnd)wakeStage=0;
         if(scroll&&now>=release+270)scroll=0;
-        if(mx-bounds.l<size+8)targetSide=1;
-        else if(bounds.r-mx<size+8)targetSide=-1;
+        const bool showingHand=effect==Finger1&&now<until;
+        // A rapid sweep over a screen edge should not swap the extended hand.
+        // The position is still clamped to the current screen on every frame.
+        if(!showingHand||until-now<430){
+            if(mx-bounds.l<size+8)targetSide=1;
+            else if(bounds.r-mx<size+8)targetSide=-1;
+        }
         const bool oldMirror=mirror;
         if(fresh)side=targetSide;
         else if(expanded)turnToPointer(dt);
@@ -468,7 +496,7 @@ public:
             if(expanded&&effect==Finger1){
                 const Ms t=now-began;
                 desired=gesture(t);
-                slide=-.036*smooth(t/400.)*(1-smooth((double(t)-1130.)/430.));
+                slide=-.026*smooth(t/540.)*(1-smooth((double(t)-1200.)/490.));
             }
             if(effect==Call&&arms){
                 // Follow an arm height instead of restarting on every audio event.
@@ -483,7 +511,7 @@ public:
             desired=laughPose(now-laughAt,angle);
             if(expanded){
                 const auto t=now-laughAt;
-                const double breath=std::sin(pi*t/laughLength);
+                const double breath=std::sin(pi*t/laughDuration())*(1.-smooth((double(t)-4300.)/550.));
                 slide=breath*(.032*std::sin(.011*t)-.008*angle);
                 rise=.013*breath*std::sin(.036*t);
             }
@@ -520,6 +548,13 @@ public:
         if(desired!=pose){
             prev=pose;pose=desired;changed=now;
             if(wakeStage)blend=wakeStride==1?38:28;
+            else if(transitions&&pose>=SitUp1&&pose<=SitUp4)blend=pose==SitUp1?122:158;
+            else if(transitions&&prev==SitUp4&&pose==Sit)blend=185;
+            else if(transitions&&pose==Roll3&&prev==Roll4)blend=136;
+            else if(transitions&&pose>=Return1&&pose<=Return4)blend=pose==Return4?116:87;
+            else if(transitions&&prev==Return4&&pose==Idle)blend=128;
+            else if(showingHand&&pose>=Finger1&&pose<=Finger7)blend=now-began<540?70:94;
+            else if(transitions&&pose>=Bob1&&pose<=Bob6)blend=62;
             else if(expanded&&gait(prev)&&gait(pose))
                 blend=unsigned(std::clamp(.44/std::max(.001,pace),34.,78.));
             else if(expanded&&(pose==Tap||pose==Strike1||pose==Strike2))blend=36;
@@ -542,7 +577,7 @@ public:
         int px=clampAxis(bounds.l,bounds.r,radius,std::lround(x+side*shift*size));
         int py=clampAxis(bounds.t,bounds.b,radius,std::lround(y-lift*size));
         const double d=std::hypot(double(px-mx),double(py-my))/size;
-        const double goal=(pose==Sleep?190.:255.)*(.59+.41*smooth((d-.21)/.25));
+        const double goal=showingHand?255.:(pose==Sleep?190.:255.)*(.59+.41*smooth((d-.21)/.25));
         ease(alpha,goal,dt,29,.6);
         bool settling=x!=ax||y!=ay||side!=targetSide||effort!=(reach?1.:0.)||
                       lift!=rise||shift!=slide||lean!=angle||alpha!=goal;

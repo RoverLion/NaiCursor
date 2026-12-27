@@ -11,6 +11,7 @@ int main(){
     m.setArms(true);
     m.setExpanded(true);
     m.setExtras(true,true,false);
+    constexpr int frameMs=20,settleMs=350;
     Ms t=1000;
     int startX=360;
     auto show=[&](Scene scene,int count,int endX,int arc=0){
@@ -24,8 +25,12 @@ int main(){
         const bool repeated=scene==RepeatUp||scene==RepeatDown;
         const int wheel=(scene==Up||scene==RepeatUp)?120:
                          (scene==Down||scene==RepeatDown)?-120:0;
-        int pulse=-1;
-        for(int i=0;i<count;++i,t+=20){
+        // Let Motion finish the entire recovery. The shake starts several
+        // strokes in, and the shoulder dance includes standing up and sitting
+        // down again. Fixed cuts based on the gesture length miss these tails.
+        const int endPose=scene==Shake?Idle:(scene==BellyLaugh||scene==Hear)?Sit:-1;
+        int pulse=-1,steadyMs=0;
+        for(int i=0;i<count&&steadyMs<settleMs;++i,t+=frameMs){
             // Keep the cursor still for a few frames at the end of a gesture.
             double u=std::min(1.0,i/double(count-10));
             double s=(3-2*u)*u*u;
@@ -56,6 +61,10 @@ int main(){
             printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
                    x,y,a.x,a.y,a.pose,int(a.mirror),a.angle,int(a.alpha),
                    int(scene),scene>=TakeHold?2:int(scene>=Rest),pulse,wheel,int(repeated),a.prev,int(a.mix),int(a.turn));
+            if(endPose>=0){
+                const bool atRest=a.pose==endPose&&a.mix==255&&a.turn==255&&a.delay!=View::Animate;
+                steadyMs=atRest?steadyMs+frameMs:0;
+            }
         }
         startX=endX;
     };
@@ -68,7 +77,7 @@ int main(){
     show(Right,40,162);
     show(Volume,70,162);
     show(Follow,44,360,18);
-    show(Shake,116,360);
+    show(Shake,170,360);
 
     // Skip only the long inactive gaps. Both transitions start exactly at
     // their deadline, independent of the number of frames spent sitting.
@@ -84,8 +93,8 @@ int main(){
     show(Nap,72,325);
     show(Wake,34,325,20);
     show(Look,94,325);
-    show(BellyLaugh,255,325);
-    show(Hear,138,325);
+    show(BellyLaugh,330,325);
+    show(Hear,210,325);
     m.reset();startX=280;
     show(TakeHold,50,430);
     show(Steady,17,430);

@@ -21,7 +21,7 @@ async function sheet(file,names){
     if(Math.min(...gaps)<3)console.warn(name,'crop margins',gaps);
     const left=Math.max(x0,xMin-2),top=Math.max(y0,yMin-2);
     const width=Math.min(x1,xMax+3)-left,height=Math.min(y1,yMax+3)-top;
-    const size=144,fit=138/Math.max(width,height,h/3*.93);
+    const size=144,fit=138/Math.max(width,height,h/3*(file==='Recovery'?[.9,1.01,.9][row]:.93));
     const dstW=Math.round(width*fit),dstH=Math.round(height*fit);
     const padX=name.startsWith('drive')?size-3-dstW:Math.floor((size-dstW)/2);
     const padY=size-3-dstH;
@@ -31,12 +31,15 @@ async function sheet(file,names){
     require('node:fs').writeFileSync(root+name+'.png',frame);
     if(name==='sway3'||name==='sway4')
       await sharp(frame).flop().png({palette:true,quality:98}).toFile(root+(name==='sway3'?'sway5':'sway6')+'.png');
+    if(name==='bob3'||name==='bob4')
+      await sharp(frame).flop().png({palette:true,quality:98}).toFile(root+(name==='bob3'?'bob5':'bob6')+'.png');
   }
 }
 async function expand(){
   await sheet('Gestures',[...series('guard',3),'right',...series('finger',8)]);
   await sheet('Swing',[...series('sway'),...series('roar'),...series('roll')]);
   await sheet('Stride',[...series('stride'),...series('drive'),...series('strike',2),...series('arc',2)]);
+  await sheet('Recovery',[...series('return'),...series('situp'),...series('bob')]);
 }
 module.exports=expand;
 if(require.main===module)expand().catch(err=>{console.error(err);process.exitCode=1});

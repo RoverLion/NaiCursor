@@ -8,7 +8,7 @@ dist = root / "dist"
 files = [dist/"使用说明.txt",dist/"chirp.wav"]
 manifest=(root/"src"/"pose_names.h").read_text(encoding="utf-8")
 names=re.findall(r'"([a-z0-9]+\.png)"',manifest)
-assert len(set(names))==len(names)==98
+assert len(set(names))==len(names)==112
 files += [dist/"Characters"/"Nailoong"/name for name in names]
 exe = dist / "TailCursor.exe"
 
@@ -28,7 +28,7 @@ def make(name, inputs, base):
 make("TailCursor-Windows-x64",[exe]+files,dist)
 src = [root/"build.cmd",root/"README.md",root/"art"/"prompts.md"]
 src += [root/p for p in ("Preview.gif","Idle.gif","Glance.gif","Push.gif","docs/coffee.jpg",".gitattributes")]
-src += [root/"art"/p for p in ("Nailoong.png","Idle.png","Moves.png","Rest.png","Acting.png","Arms.png","Gestures.png","Stride.png","Swing.png")]
+src += [root/"art"/p for p in ("Nailoong.png","Idle.png","Moves.png","Rest.png","Acting.png","Arms.png","Gestures.png","Stride.png","Swing.png","Recovery.png")]
 src += sorted(p for p in (root/"mac").iterdir() if p.suffix in (".mm",".h",".plist",".sh"))
 src += sorted(p for p in (root/"src").iterdir() if p.suffix in (".cpp",".h",".rc",".ico",".manifest"))
 src += sorted(p for p in (root/"tools").iterdir() if p.suffix in (".cpp",".cjs",".py"))

@@ -17,7 +17,10 @@ inline constexpr const char* files[] = {
     "roar1.png", "roar2.png", "roar3.png", "roar4.png", "roll1.png", "roll2.png",
     "roll3.png", "roll4.png", "stride1.png", "stride2.png", "stride3.png", "stride4.png",
     "drive1.png", "drive2.png", "drive3.png", "drive4.png", "strike1.png", "strike2.png",
-    "arc1.png", "arc2.png"
+    "arc1.png", "arc2.png",
+    "return1.png", "return2.png", "return3.png", "return4.png",
+    "situp1.png", "situp2.png", "situp3.png", "situp4.png",
+    "bob1.png", "bob2.png", "bob3.png", "bob4.png", "bob5.png", "bob6.png"
 };
 inline constexpr int poseCount = sizeof(files)/sizeof(*files);
 }

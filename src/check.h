@@ -273,29 +273,62 @@ int Companion::check(){
     m.reset();frame(0);m.perform(0);frame(20);a=frame(530,402);
     pass&=require(a.pose==Glance,"shortcut tolerates tiny pointer jitter");
     m.perform(1);int roars=0;bool crown=false;
-    for(int t=550;t<=5700;t+=10){
+    int seated=0;bool recovery=true;
+    for(int t=550;t<=6550;t+=10){
         a=frame(t,402);
         if(a.pose>=Roar1&&a.pose<=Roll4)roars|=1<<(a.pose-Roar1);
         crown|=a.pose==Crown;
+        if(a.pose>=SitUp1&&a.pose<=SitUp4){
+            const int depth=a.pose-SitUp1+1;
+            recovery&=depth==seated||depth==seated+1;
+            seated=depth;
+        }
+        if(seated)recovery&=a.pose==Sit||a.pose==SitUp1+seated-1;
     }
-    pass&=require(roars==255&&crown&&a.pose==Sit,"full laugh, double over, clutch head and roll");
-    m.perform(2);int sways=0;
-    for(int t=5720;t<=8700;t+=10){
+    pass&=require(roars==255&&crown&&recovery&&seated==4&&a.pose==Sit&&a.mix==255&&a.angle==0,
+        "laugh rolls into palm support, feet down and a settled seated hold");
+    m.perform(2);int sways=0;bool moderate=true;
+    for(int t=6560;t<=10100;t+=10){
         a=frame(t,402);
-        if(a.pose>=Sway1&&a.pose<=Sway6)sways|=1<<(a.pose-Sway1);
+        if(a.pose>=Bob1&&a.pose<=Bob6)sways|=1<<(a.pose-Bob1);
+        moderate&=a.pose!=Sway4&&a.pose!=Sway6&&std::abs(a.angle)<=2;
     }
-    pass&=require(sways==63,"six shoulder and hip poses");
-    for(int mode=0;mode<3;mode++){
+    pass&=require(sways==63&&moderate,"small counter-sway with level feet and raised arms");
+    bool allGestures=true;
+    for(int interval:{7,16,33})for(int mode=0;mode<3;mode++){
         m.reset();frame(0);
         if(!mode)m.perform(3);
-        int mask=0;
-        for(int t=10;t<=2340;t+=10){
+        int peaks=0,previous=Idle,returnMask=0,holdMs=0;
+        bool peakEnded=false;
+        for(int t=interval;t<=2990;t+=interval){
             const int delta=t<480?int(std::lround(85*std::sin(t*3.141592653589793/80.))):0;
+            if(mode==0&&t>=810&&t<810+interval)m.perform(3);
             a=frame(t,400+(mode==1?delta:0),410+(mode==2?delta:0));
-            if(a.pose>=Finger1&&a.pose<=Finger8)mask|=1<<(a.pose-Finger1);
+            allGestures&=a.pose!=Finger8&&a.pose!=Finger4;
+            if(a.pose==Finger7){
+                if(previous!=Finger7)++peaks;
+                if(a.mix==255)holdMs+=interval;
+                allGestures&=a.alpha==255&&a.turn==255;
+            }else if(previous==Finger7)peakEnded=true;
+            if(peakEnded&&a.pose>=Return1&&a.pose<=Return4)returnMask|=1<<(a.pose-Return1);
+            if(peakEnded&&a.pose==Idle)allGestures&=returnMask==15;
+            previous=a.pose;
         }
-        pass&=require(mask==255&&a.pose==Idle,"manual or horizontal/vertical shake, recoil and return");
+        allGestures&=peaks==1&&holdMs>=500&&returnMask==15&&a.pose==Idle&&a.mix==255;
     }
+    pass&=require(allGestures,"one stable hand extension, lower then turn in 4 stages at 7/16/33 ms");
+    m.reset();frame(0);m.perform(3);frame(10);bool edgeStable=true;
+    for(int t=20;t<=1590;t+=10){
+        a=frame(t,t%160<80?4:1915);
+        edgeStable&=!a.mirror&&a.alpha==255&&a.turn==255;
+    }
+    pass&=require(edgeStable,"repeated edge crossings preserve hand and opacity");
+    m.reset();frame(0);m.perform(1);frame(10);frame(5030);a=frame(5040,436);
+    pass&=require(a.pose==Sit4&&a.prev==SitUp2&&a.mix==1,"movement during sit-up resumes from the hips");
+    m.setExpanded(true,false);m.reset();frame(0);m.perform(3);bool compatible=true;
+    for(int t=10;t<=2400;t+=10)compatible&=frame(t).pose<=Arc2;
+    pass&=require(compatible,"1.3.0 packs only use available poses");
+    m.setExpanded(true);
     m.reset();frame(0);bool noFalse=true;
     for(int i=1;i<=60;i++){
         if(i==31)m.click(i*65,true,true,400,410);

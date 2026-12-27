@@ -129,11 +129,11 @@ class Companion {
         if(!rescale)motion.reset();
         const auto previous=available;
         available={sprites.has(Stare,Glance),sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side),
-                   sprites.has(Hear1,Hear4),sprites.has(0,pet::poseCount-1)};
+                   sprites.has(Hear1,Hear4),sprites.has(Idle,Arc2)};
         motion.setIdlePacks(available[1],available[0]);
         motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),available[2]);
         motion.setArms(sprites.has(Cheer1,Hold4));
-        motion.setExpanded(available[3]);
+        motion.setExpanded(available[3],sprites.has(Return1,Bob6));
         if(raw&&!testing&&!liveTest&&available!=previous)hotkeys.start(owner,available);
         dirty=true;
         return true;

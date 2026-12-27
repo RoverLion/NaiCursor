@@ -216,7 +216,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
         case 0:return _sprites->has(pet::Stare,pet::Glance);
         case 1:return _sprites->has(pet::Grin,pet::LaughFold)&&_sprites->has(pet::Slap,pet::Side);
         case 2:return _sprites->has(pet::Hear1,pet::Hear4);
-        case 3:return _sprites->complete();
+        case 3:return _sprites->has(pet::Idle,pet::Arc2);
     }
     return NO;
 }
