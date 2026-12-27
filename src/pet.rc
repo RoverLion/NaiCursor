@@ -2,8 +2,8 @@
 1 ICON "src\\pet.ico"
 1 RT_MANIFEST "src\\app.manifest"
 1 VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 1
@@ -16,8 +16,8 @@ BEGIN
    VALUE "InternalName", "TailCursor\0"
    VALUE "OriginalFilename", "TailCursor.exe\0"
    VALUE "ProductName", "TailCursor\0"
-   VALUE "FileVersion", "1.0.0\0"
-   VALUE "ProductVersion", "1.0.0\0"
+   VALUE "FileVersion", "1.1.0\0"
+   VALUE "ProductVersion", "1.1.0\0"
   END
  END
  BLOCK "VarFileInfo"

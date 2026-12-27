@@ -9,30 +9,25 @@ static unsigned long long cpuTime(){
 int Companion::liveCheck(){
     FILE* f=nullptr;
     if(_wfopen_s(&f,(root+L"\\live-check.txt").c_str(),L"w")||!f)return 14;
-    Ms start=GetTickCount64(), prev=start, cpu=cpuTime();
+    Ms start=timing.now(), prev=start, cpu=cpuTime();
     bool shown=false;
     for(int limit:{1800,13000,17800}){
         for(;;){
-            MSG msg{};
-            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
-                if(msg.message==WM_QUIT){fclose(f);return 15;}
-                DispatchMessageW(&msg);
-            }
-            Ms now=GetTickCount64();
+            Ms now=timing.now();
             if(now>=start+limit)break;
-            MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(start+limit-now),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            if(!pump(DWORD(start+limit-now))){fclose(f);return 15;}
         }
         PROCESS_MEMORY_COUNTERS_EX m{};
         GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m),sizeof(m));
         shown|=IsWindowVisible(overlay)!=0 && !dirty;
-        auto t=GetTickCount64(),c=cpuTime();
+        auto t=timing.now(),c=cpuTime();
         fprintf(f,"window shown=%d, pose=%d, timer=%d, private=%.2f MiB working set=%.2f MiB interval=%llu ms cpu=%.2f ms\n",
-          int(shown),last.pose,next?1:0,m.PrivateUsage/1048576.,m.WorkingSetSize/1048576.,t-prev,(c-cpu)*.0001);
+          int(shown),last.pose,timing.pending()?1:0,m.PrivateUsage/1048576.,m.WorkingSetSize/1048576.,t-prev,(c-cpu)*.0001);
         fflush(f);
         prev=t;cpu=c;
     }
     run(false);
-    bool stopped=!raw&&!next&&!IsWindowVisible(overlay);
+    bool stopped=!raw&&!timing.pending()&&!IsWindowVisible(overlay);
     fprintf(f,"pause stops input & timer, hides window: %d\n",int(stopped));
     fclose(f);
     return shown&&stopped?0:16;
@@ -64,8 +59,9 @@ int Companion::check(){
     for(auto& name:packs){
         for(unsigned j=0;j<4;++j){
             ok&=select(name,j);
-            for(int i=0;i<12;++i){
+            for(int i=0;i<32;++i){
                 ok&=sprites.paint(overlay,5,10,i,true,30*i);
+                ok&=sprites.paint(overlay,6,10,i,false,0,255,(i+31)%32,120);
                 ok&=sprites.paint(overlay,6,10,i,false);
                 ok&=sprites.paint(overlay,7,11,i,false);
             }
@@ -84,18 +80,18 @@ int Companion::check(){
     auto b=frame(2032,420);
     pass&=require(a.pose==Idle&&a.delay==3000&&b.pose>=1&&b.pose<=4,"idle and walk");
     m.click(2064,true,true,420,410);
-    pass&=require(frame(2064,420).pose==Tap&&frame(2100,450).pose==Grab,"tap and drag");
+    pass&=require(frame(2064,420).pose==Tap&&frame(2100,450).pose>=Push1,"tap and push");
     m.click(2110,true,false,450,410);
-    m.wheel(2200,-1);
-    pass&=require(frame(2410,450).angle==-180,"wheel rotation");
+    m.wheel(2200,-120);
+    pass&=require(frame(2410,450).pose==Slide,"downward slide");
     m.click(2640,false,true,450,410);
-    pass&=require(frame(2690,450).pose==Jump,"right click jumps");
+    pass&=require(frame(2690,450).pose==Crouch&&frame(2820,450).pose==Jump,"right click winds up then jumps");
     m.action(3200,Call,500);
     pass&=require(frame(3300,450).pose==Call,"audio reaction");
     for(Ms t=3400;t<4400;t+=32)frame(t,450);
     pass&=require(frame(6250,450).pose==Sit,"sit after 3 seconds");
-    a=frame(15200,450);
-    pass&=require(a.pose==pet::Sleep&&!a.delay&&frame(15300,458).pose==Jump,"sleep stops timer, movement wakes");
+    for(Ms t=15200;t<15700;t+=16)a=frame(t,450);
+    pass&=require(a.pose==pet::Sleep&&!a.delay&&frame(15700,458).pose==Crouch,"sleep stops timer, movement wakes");
     m.reset();frame(20000);
     for(int i=0;i<6;++i)a=frame(20100+80*i,(i%2)?400:510);
     pass&=require(a.pose==Dizzy,"shake");
@@ -105,31 +101,77 @@ int Companion::check(){
     }
     a=m.frame(900,-1020,-510,52,{-1600,-900,0,0},true);
     pass&=require(a.x<0&&a.y<0,"negative monitor coordinates");
-    memory();
-    // Exercise the real window update path at nominal eco timing for 3 s.
-    auto pump=[](Ms end){
-        MSG msg{};
-        for(;;){
-            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
-            Ms now=GetTickCount64();
-            if(now>=end)break;
-            MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(end-now),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-        }
-    };
-    auto measure=[&](const char* label,Ms start,Ms cpu){
-        fprintf(f,"%s wall=%llu ms process_cpu=%.2f ms\n",label,GetTickCount64()-start,(cpuTime()-cpu)*.0001);
-        memory();fflush(f);
-    };
-    Ms start=GetTickCount64(),cpu=cpuTime();
-    for(int i=0;i<96;++i){
-        POINT p{400+std::lround(215*std::sin(i*.14)),260+std::lround(107*std::cos(i*.17))};
-        if(!render(start+i*32,p))pass=false;
-        pump(start+(i+1)*32);
+    m.reset();frame(0);m.wheel(20,120);
+    for(Ms t=20;t<400;t+=10){
+        if(t%80==0)m.wheel(t,120);
+        a=frame(t);
     }
-    measure("96 simulated moves",start,cpu);
-    start=GetTickCount64();cpu=cpuTime();
-    pump(start+4000);
-    measure("idle",start,cpu);
+    m.wheel(400,-120);b=frame(400);
+    pass&=require(a.pose==Launch&&b.pose==Crouch&&b.prev==Launch&&b.mix<50&&std::abs(a.y-b.y)<10,
+                  "continuous scroll and reversal from current height");
+    for(Ms t=410;t<=1100;t+=10)a=frame(t);
+    pass&=require(a.pose==Idle&&a.mix==255,"wheel lands and settles");
+    m.reset();frame(0);m.click(10,true,true,400,410);
+    int seen=0;
+    for(int i=1;i<=50;++i){
+        a=frame(i*16,400+9*i);
+        if(a.pose>=Push1&&a.pose<=Push4)seen|=1<<(a.pose-Push1);
+    }
+    for(Ms t=816;t<1350;t+=16)a=frame(t,850);
+    pass&=require(seen==15&&a.pose==Push1&&a.delay==0,"four push phases, no redraw when held still");
+    m.click(1360,true,false,850,410);
+    pass&=require(frame(1360,850).pose==Grab&&frame(1600,850).pose==Idle,"push relaxes after release");
+    m.setIdlePacks(true,true);m.seed(257);
+    int laughCount=0,standCount=0,sitCount=0;
+    for(int i=0;i<1000;++i){
+        m.reset();frame(0);a=frame(3000);
+        if(a.pose==Grin)++laughCount;
+        if(a.pose==Stare)++standCount;
+        if(a.pose==Sit)++sitCount;
+    }
+    fprintf(f,"1000 stops: laugh=%d, stand=%d, sit=%d\n",laughCount,standCount,sitCount);
+    pass&=require(laughCount>60&&laughCount<140&&standCount+sitCount+laughCount==1000,"idle choices");
+    m.reset();frame(0);m.preview(false);
+    const auto still=frame(10);
+    bool fixed=true;
+    for(int i=20;i<=1650;i+=10){
+        a=frame(i);
+        fixed&=a.x==still.x&&a.y==still.y&&a.angle==0&&a.mirror==still.mirror;
+        if(i==550)fixed&=a.pose==Glance;
+    }
+    pass&=require(fixed&&a.pose==Stare,"eye-only glance, fixed head and body");
+    m.preview(true);frame(1800);int laughs=0;
+    for(Ms t=1810;t<4020;t+=16){
+        a=frame(t);
+        if(a.pose>=Grin&&a.pose<=LaughFold)laughs|=1<<(a.pose-Grin);
+    }
+    b=frame(4028,420);
+    pass&=require(laughs==255&&b.pose<=Step4&&b.mix<255,"standing laugh, movement interrupts smoothly");
+    memory();
+    // Exercise the production wait + paint path. Never synthesize system input.
+    screen({400,260});
+    for(unsigned rate:{60u,120u}){
+        timing.display(rate);motion.reset();
+        std::vector<double> elapsed;
+        const double start=timing.milliseconds();
+        double prior=start;
+        const auto cpu=cpuTime();
+        for(int i=0;i<120;++i){
+            timing.frame(false);
+            while(!timing.wait(500)){
+                MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+                if(timing.milliseconds()-prior>1000){fclose(f);return 17;}
+            }
+            POINT p{400+std::lround(215*std::sin(i*.084)),260+std::lround(107*std::cos(i*.109))};
+            if(!render(timing.now(),p))pass=false;
+            const double end=timing.milliseconds();elapsed.push_back(end-prior);prior=end;
+        }
+        timing.stop();
+        std::sort(elapsed.begin(),elapsed.end());
+        fprintf(f,"target=%u mean=%.3f p95=%.3f max=%.3f ms, process CPU time=%.3f ms\n",
+            rate,(prior-start)/120,elapsed[113],elapsed.back(),(cpuTime()-cpu)*.0001);
+        memory();fflush(f);
+    }
     volume.stop();
     fprintf(f,"%s\n",pass?"PASS":"FAIL");
     fclose(f);
