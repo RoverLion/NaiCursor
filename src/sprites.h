@@ -1,0 +1,207 @@
+#pragma once
+
+#include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+
+// Call on the UI thread, after initializing COM. The window must use WS_EX_LAYERED.
+class Sprites {
+    using Pixel = std::uint32_t;
+    using Frame = std::vector<Pixel>;
+    template<class T> using Ptr = Microsoft::WRL::ComPtr<T>;
+
+    struct Set {
+        std::array<Frame, 12> frames;
+        int side = 0, extent = 0;
+        HDC dc = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ original = nullptr;
+        Pixel* surface = nullptr;
+        HWND painted = nullptr;
+        int lastPose = 0, lastAngle = 0;
+        bool lastMirror = false;
+        BYTE lastOpacity = 0;
+
+        ~Set() {
+            if (original) SelectObject(dc, original);
+            if (bitmap) DeleteObject(bitmap);
+            if (dc) DeleteDC(dc);
+        }
+
+        bool allocate(int px) {
+            side = px;
+            // Leave room for rotation. Matching parity keeps unrotated pixels aligned.
+            extent = static_cast<int>(std::ceil(std::sqrt(2.0) * px)) + 2;
+            extent += (extent - px) & 1;
+            dc = CreateCompatibleDC(nullptr);
+            if (!dc) return false;
+            BITMAPINFO info{};
+            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = extent;
+            info.bmiHeader.biHeight = -extent;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            void* bits = nullptr;
+            bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (!bitmap || !bits) return false;
+            surface = static_cast<Pixel*>(bits);
+            original = SelectObject(dc, bitmap);
+            return original != nullptr;
+        }
+    };
+
+    std::unique_ptr<Set> current;
+
+    static bool decode(IWICImagingFactory* factory, const std::wstring& path,
+                       int px, Frame& target) {
+        Ptr<IWICBitmapDecoder> decoder;
+        Ptr<IWICBitmapFrameDecode> image;
+        GUID format{};
+        UINT w = 0, h = 0;
+        if (FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand, &decoder)) ||
+            FAILED(decoder->GetContainerFormat(&format)) || format != GUID_ContainerFormatPng ||
+            FAILED(decoder->GetFrame(0, &image)) || FAILED(image->GetSize(&w, &h)) ||
+            !w || !h || w > 4096 || h > 4096) return false;
+
+        const double ratio = static_cast<double>(px) / (std::max)(w, h);
+        const int width = (std::max)(1, static_cast<int>(w * ratio + 0.5));
+        const int height = (std::max)(1, static_cast<int>(h * ratio + 0.5));
+        Ptr<IWICFormatConverter> converter;
+        Ptr<IWICBitmapScaler> scaler;
+        // Premultiply before filtering to avoid colour fringes at translucent edges.
+        if (FAILED(factory->CreateFormatConverter(&converter)) ||
+            FAILED(converter->Initialize(image.Get(), GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) ||
+            FAILED(factory->CreateBitmapScaler(&scaler)) ||
+            FAILED(scaler->Initialize(converter.Get(), width, height,
+                ratio < 1.0 ? WICBitmapInterpolationModeFant : WICBitmapInterpolationModeLinear)))
+            return false;
+
+        // One transparent pixel around the square makes edge samples safe during rotation.
+        const int stride = px + 2;
+        Frame decoded(stride * stride, 0);
+        const int start = (1 + (px - height) / 2) * stride + 1 + (px - width) / 2;
+        const UINT available = static_cast<UINT>((decoded.size() - start) * sizeof(Pixel));
+        if (FAILED(scaler->CopyPixels(nullptr, stride * 4, available,
+                                      reinterpret_cast<BYTE*>(decoded.data() + start)))) return false;
+        target.swap(decoded);
+        return true;
+    }
+
+    static Pixel bilinear(const Pixel* p, int stride, unsigned fx, unsigned fy) {
+        Pixel value = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            const unsigned top = ((p[0] >> shift) & 255) * (256 - fx)
+                               + ((p[1] >> shift) & 255) * fx;
+            const unsigned bottom = ((p[stride] >> shift) & 255) * (256 - fx)
+                                  + ((p[stride + 1] >> shift) & 255) * fx;
+            value |= ((top * (256 - fy) + bottom * fy + 32768) >> 16) << shift;
+        }
+        return value;
+    }
+
+    static void draw(Set& s, const Frame& frame, bool mirror, int angle) {
+        const int n = s.extent, stride = s.side + 2;
+        GdiFlush();
+        std::fill_n(s.surface, n * n, 0u);
+        if (!angle) {
+            const int pad = (n - s.side) / 2;
+            for (int y = 0; y < s.side; ++y) {
+                const Pixel* row = frame.data() + (y + 1) * stride + 1;
+                Pixel* out = s.surface + (y + pad) * n + pad;
+                if (mirror) std::reverse_copy(row, row + s.side, out);
+                else std::copy_n(row, s.side, out);
+            }
+            return;
+        }
+        // Inverse map from the DIB to an unrotated source. Screen Y grows downwards.
+        const double rad = angle * (3.14159265358979323846 / 180.0);
+        const double c = std::cos(rad), sn = std::sin(rad);
+        const double center = (n - 1) * 0.5, origin = (stride - 1) * 0.5;
+        const double sign = mirror ? -1.0 : 1.0;
+        for (int y = 0; y < n; ++y) {
+            double u = origin + sign * ((y - center) * sn - center * c);
+            double v = origin + (y - center) * c + center * sn;
+            for (int x = 0; x < n; ++x, u += sign * c, v -= sn) {
+                if (u < 0 || v < 0 || u >= stride - 1 || v >= stride - 1) continue;
+                const int ix = static_cast<int>(u), iy = static_cast<int>(v);
+                s.surface[y * n + x] = bilinear(frame.data() + iy * stride + ix, stride,
+                    static_cast<unsigned>((u - ix) * 256 + 0.5),
+                    static_cast<unsigned>((v - iy) * 256 + 0.5));
+            }
+        }
+    }
+
+public:
+    bool load(const std::wstring& folder, int px) {
+        if (px < 1 || px > 1024) return false;
+        static constexpr const wchar_t* names[] = {
+            L"idle.png", L"walk1.png", L"walk2.png", L"walk3.png", L"walk4.png",
+            L"tap.png", L"grab.png", L"call.png", L"sit.png", L"sleep.png",
+            L"dizzy.png", L"jump.png"
+        };
+        try {
+            Ptr<IWICImagingFactory> factory;
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(factory.GetAddressOf())))) return false;
+            auto candidate = std::make_unique<Set>();
+            for (size_t i = 0; i < candidate->frames.size(); ++i) {
+                if (!decode(factory.Get(), folder + L"\\" + names[i], px, candidate->frames[i])
+                    && i == 0) return false;
+            }
+            if (!candidate->allocate(px)) return false;
+            current.swap(candidate);
+            return true;
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+    }
+
+    bool paint(HWND window, int x, int y, int pose, bool mirror, int angle = 0,
+               BYTE opacity = 255) {
+        if (!current || !window) return false;
+        Set& s = *current;
+        if (pose < 0 || static_cast<size_t>(pose) >= s.frames.size() ||
+            s.frames[pose].empty()) pose = 0;
+        angle = (angle % 360 + 360) % 360;
+        const bool unchanged = s.painted == window && s.lastPose == pose &&
+                               s.lastMirror == mirror && s.lastAngle == angle;
+        if (unchanged && s.lastOpacity == opacity) {
+            return SetWindowPos(window, nullptr, x, y, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER) != FALSE;
+        }
+        if (!unchanged) draw(s, s.frames[pose], mirror, angle);
+        POINT dest{x, y}, src{};
+        SIZE size{s.extent, s.extent};
+        BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
+        if (!UpdateLayeredWindow(window, nullptr, &dest, &size, s.dc, &src, 0,
+                                 &blend, ULW_ALPHA)) {
+            s.painted = nullptr;
+            return false;
+        }
+        s.painted = window;
+        s.lastPose = pose;
+        s.lastMirror = mirror;
+        s.lastAngle = angle;
+        s.lastOpacity = opacity;
+        return true;
+    }
+
+    int extent() const { return current ? current->extent : 0; }
+    void clear() { current.reset(); }
+    ~Sprites() = default;
+};
