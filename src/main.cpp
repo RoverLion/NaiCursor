@@ -23,7 +23,7 @@ using std::wstring;
 constexpr UINT TRAY=WM_APP+1,VOLUME=WM_APP+2,WAKE=WM_APP+3;
 constexpr UINT_PTR RETRY_TRAY=18;
 constexpr wchar_t APP[]=L"尾巴鼠标伴侣", CLASSNAME[]=L"TailCursor.Controller.1";
-enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,LAUGH,GLANCE,
+enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,LAUGH,GLANCE,HEAR,
                   SMALL=20,MEDIUM,LARGE,XLARGE_PET,FIRST=100 };
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
@@ -38,7 +38,6 @@ static wstring executableDir(){
 }
 static wstring displayName(const wstring &id){
     if(id==L"Nailoong")return L"奶龙";
-    if(id==L"Penguin")return L"小蓝企鹅";
     wstring label;
     for(auto c:id){ label+=c; if(c==L'&')label+=c; }
     return label;
@@ -120,7 +119,9 @@ class Companion {
         if(current!=name)stopSound();
         pixels=px; current=name; sizeIndex=index;
         if(!rescale)motion.reset();
-        motion.setIdlePacks(sprites.has(Grin,LaughFold),sprites.has(Stare,Glance));
+        motion.setIdlePacks(sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side),sprites.has(Stare,Glance));
+        motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),sprites.has(Hear1,Hear4));
+        motion.setArms(sprites.has(Cheer1,Hold4));
         dirty=true;
         return true;
     }
@@ -190,10 +191,10 @@ class Companion {
         screen(pt);
         auto v=motion.frame(now,pt.x,pt.y,pixels,bounds,eco);
         if(dirty||v.x!=last.x||v.y!=last.y||v.pose!=last.pose||v.angle!=last.angle||
-           v.mirror!=last.mirror||v.alpha!=last.alpha||v.mix!=last.mix||
+           v.mirror!=last.mirror||v.alpha!=last.alpha||v.mix!=last.mix||v.turn!=last.turn||
            (v.mix<255&&v.prev!=last.prev)){
             int pad=sprites.extent()/2;
-            if(!sprites.paint(overlay,v.x-pad,v.y-pad,v.pose,v.mirror,v.angle,v.alpha,v.prev,v.mix))return false;
+            if(!sprites.paint(overlay,v.x-pad,v.y-pad,v.pose,v.mirror,v.angle,v.alpha,v.prev,v.mix,v.turn))return false;
             dirty=false;
         }
         last=v;
@@ -271,6 +272,7 @@ class Companion {
         if(id==OPEN){ShellExecuteW(nullptr,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return true;}
         if(id==PAUSE){if(!run(paused))error(L"暂时无法接收鼠标输入。");return true;}
         if(id==SHOW){react(true);return true;}
+        if(id==HEAR){motion.listen();wake();return true;}
         if(id==LAUGH||id==GLANCE){motion.preview(id==LAUGH);wake();return true;}
         bool ok=true;
         if(id==ECO)eco=!eco;
@@ -315,7 +317,9 @@ class Companion {
         AppendMenuW(m,sound?MF_CHECKED:MF_STRING,SOUND,L"开启叫声");
         AppendMenuW(m,paused?MF_GRAYED:MF_STRING,SHOW,L"打个招呼");
         if(sprites.has(Stare,Glance))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,GLANCE,L"惊鸿一瞥");
-        if(sprites.has(Grin,LaughFold))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,LAUGH,L"捧腹大笑");
+        if(sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side))
+            AppendMenuW(m,paused?MF_GRAYED:MF_STRING,LAUGH,L"捧腹大笑");
+        if(sprites.has(Hear1,Hear4))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,HEAR,L"听到了，听到了");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,QUIT,L"退出");
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(owner);

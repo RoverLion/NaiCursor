@@ -2,13 +2,13 @@ const sharp=require('sharp');
 const dir='dist/Characters/Nailoong/';
 async function check(){
     const read=name=>sharp(dir+name+'.png').ensureAlpha().raw().toBuffer();
-    const base=await read('idle'),frames=[base];
+    const base=await read('hold4'),frames=[base];
     for(let i=1;i<=4;++i){
         const frame=await read('look'+i); let changed=0;
         for(let j=0;j<frame.length;++j){
             if(frame[j]===base[j])continue;
             const x=(j>>2)%144,y=Math.floor(j/576);
-            if(j%4===3||!((x>=70&&x<=78||x>=88&&x<=92)&&y>=10&&y<=17))
+            if(j%4===3||!((x>=70&&x<=79||x>=87&&x<=92)&&y>=13&&y<=20))
                 throw Error('Pixel outside eye mask at '+x+','+y);
             ++changed;
         }

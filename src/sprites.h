@@ -23,8 +23,8 @@ class Sprites {
     template<class T> using Ptr = Microsoft::WRL::ComPtr<T>;
 
     struct Set {
-        std::array<Frame, 32> frames;
-        Frame scratch,interrupted;
+        std::array<Frame, 61> frames;
+        Frame scratch, interrupted, turnSource;
         bool continuing=false;
         int side = 0, extent = 0;
         HDC dc = nullptr;
@@ -34,15 +34,20 @@ class Sprites {
         HWND painted = nullptr;
         int lastPose = 0, lastPrev = 0, lastAngle = 0;
         bool lastMirror = false;
-        BYTE lastOpacity = 0, lastMix = 255;
+        BYTE lastOpacity = 0, lastMix = 255, lastTurn = 255;
 
         int resolve(int pose) const {
             if (pose < 0 || static_cast<size_t>(pose) >= frames.size()) return 0;
             if (!frames[pose].empty()) return pose;
-            // Reuse older packs' sit / jump frames when transition art is missing.
+            // Reuse the closest available pose from older character packs.
             if (pose == 12 || pose == 14) pose = 8;
-            else if (pose == 13) pose = 11;
-            else if (pose >=16 && pose<=19) pose = 6;
+            else if (pose == 13 || pose == 32) pose = 11;
+            else if (pose >= 16 && pose <= 19) pose = 6;
+            else if (pose >= 33 && pose <= 36) pose = 8;
+            else if (pose >= 37 && pose <= 40) pose = 9;
+            else if (pose >= 45 && pose <= 52) pose = pose < 49 ? 23 : 8;
+            else if (pose >= 53 && pose <= 56) pose = 7;
+            else if (pose >= 57 && pose <= 60) pose = 28;
             else return 0;
             return frames[pose].empty() ? 0 : pose;
         }
@@ -115,12 +120,13 @@ class Sprites {
         return true;
     }
 
-    static void interpolate(Frame& out, const Frame& from, const Frame& to, BYTE mix) {
+    // Allows out == to for the final facing-direction pass over the DIB.
+    static void interpolate(Pixel* out, const Frame& from, const Pixel* to, BYTE mix) {
         const unsigned a = 255u - mix, b = mix;
         // Pair B/R and G/A into independent 16-bit lanes. The rounded divide by
         // 255 below never carries between lanes (each weighted sum <= 65025).
         constexpr Pixel lanes = 0x00ff00ffu;
-        for (size_t i = 0; i < out.size(); ++i) {
+        for (size_t i = 0; i < from.size(); ++i) {
             const Pixel p = from[i], q = to[i];
             Pixel br = (p & lanes) * a + (q & lanes) * b + 0x00800080u;
             Pixel ga = ((p >> 8) & lanes) * a + ((q >> 8) & lanes) * b + 0x00800080u;
@@ -184,8 +190,16 @@ public:
             L"slide.png", L"land.png", L"push1.png", L"push2.png", L"push3.png", L"push4.png",
             L"laugh1.png",L"laugh2.png",L"laugh3.png",L"laugh4.png",
             L"laugh5.png",L"laugh6.png",L"laugh7.png",L"laugh8.png",
-            L"look1.png",L"look2.png",L"look3.png",L"look4.png"
+            L"look1.png",L"look2.png",L"look3.png",L"look4.png",L"right.png",
+            L"sit1.png", L"sit2.png", L"sit3.png", L"sit4.png",
+            L"lie1.png", L"lie2.png", L"lie3.png", L"lie4.png",
+            L"hear1.png", L"hear2.png", L"hear3.png", L"hear4.png",
+            L"comic1.png", L"comic2.png", L"comic3.png", L"comic4.png",
+            L"comic5.png", L"comic6.png", L"comic7.png", L"comic8.png",
+            L"cheer1.png", L"cheer2.png", L"cheer3.png", L"cheer4.png",
+            L"hold1.png", L"hold2.png", L"hold3.png", L"hold4.png"
         };
+        static_assert(sizeof(names) / sizeof(*names) == std::tuple_size<decltype(Set::frames)>::value);
         try {
             Ptr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -204,7 +218,7 @@ public:
     }
 
     bool paint(HWND window, int x, int y, int pose, bool mirror, int angle = 0,
-               BYTE opacity = 255, int prev = 0, BYTE mix = 255) {
+               BYTE opacity = 255, int prev = 0, BYTE mix = 255, BYTE turn = 255) {
         if (!current || !window) return false;
         Set& s = *current;
         pose = s.resolve(pose);
@@ -214,15 +228,27 @@ public:
             if (prev == pose) mix = 255;
         }
         if (mix == 255) prev = 0;
+        if (s.painted != window || (s.lastMirror == mirror && s.lastTurn == 255))
+            turn = 255;
         angle = (angle % 360 + 360) % 360;
         const bool unchanged = s.painted == window && s.lastPose == pose &&
                                s.lastPrev == prev && s.lastMix == mix &&
-                               s.lastMirror == mirror && s.lastAngle == angle;
+                               s.lastMirror == mirror && s.lastAngle == angle && s.lastTurn == turn;
         if (unchanged && s.lastOpacity == opacity) {
             return SetWindowPos(window, nullptr, x, y, 0, 0,
                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER) != FALSE;
         }
         if (!unchanged) {
+            if (turn != 255 && s.lastMirror != mirror) {
+                // Snapshot the actual displayed orientation, even if the previous
+                // turn was interrupted. This buffer is allocated on the first turn.
+                if (s.turnSource.empty()) {
+                    try { s.turnSource.resize(size_t(s.extent) * s.extent); }
+                    catch (const std::bad_alloc&) { return false; }
+                }
+                GdiFlush();
+                std::copy_n(s.surface, s.turnSource.size(), s.turnSource.data());
+            }
             if (mix != 255) {
                 try {
                     // If input interrupted an unfinished transition, start from the
@@ -234,11 +260,13 @@ public:
                     if (s.scratch.empty()) s.scratch.resize(s.frames[pose].size());
                 }
                 catch (const std::bad_alloc&) { return false; }
-                interpolate(s.scratch, s.continuing?s.interrupted:s.frames[prev], s.frames[pose], mix);
+                interpolate(s.scratch.data(), s.continuing?s.interrupted:s.frames[prev],
+                            s.frames[pose].data(), mix);
                 draw(s, s.scratch, mirror, angle);
             } else {
                 draw(s, s.frames[pose], mirror, angle);
             }
+            if (turn != 255) interpolate(s.surface, s.turnSource, s.surface, turn);
         }
         POINT dest{x, y}, src{};
         SIZE size{s.extent, s.extent};
@@ -252,6 +280,7 @@ public:
         s.lastPose = pose;
         s.lastPrev = prev;
         s.lastMix = mix;
+        s.lastTurn = turn;
         s.lastMirror = mirror;
         s.lastAngle = angle;
         s.lastOpacity = opacity;
