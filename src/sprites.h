@@ -23,16 +23,29 @@ class Sprites {
     template<class T> using Ptr = Microsoft::WRL::ComPtr<T>;
 
     struct Set {
-        std::array<Frame, 12> frames;
+        std::array<Frame, 32> frames;
+        Frame scratch,interrupted;
+        bool continuing=false;
         int side = 0, extent = 0;
         HDC dc = nullptr;
         HBITMAP bitmap = nullptr;
         HGDIOBJ original = nullptr;
         Pixel* surface = nullptr;
         HWND painted = nullptr;
-        int lastPose = 0, lastAngle = 0;
+        int lastPose = 0, lastPrev = 0, lastAngle = 0;
         bool lastMirror = false;
-        BYTE lastOpacity = 0;
+        BYTE lastOpacity = 0, lastMix = 255;
+
+        int resolve(int pose) const {
+            if (pose < 0 || static_cast<size_t>(pose) >= frames.size()) return 0;
+            if (!frames[pose].empty()) return pose;
+            // Reuse older packs' sit / jump frames when transition art is missing.
+            if (pose == 12 || pose == 14) pose = 8;
+            else if (pose == 13) pose = 11;
+            else if (pose >=16 && pose<=19) pose = 6;
+            else return 0;
+            return frames[pose].empty() ? 0 : pose;
+        }
 
         ~Set() {
             if (original) SelectObject(dc, original);
@@ -102,6 +115,21 @@ class Sprites {
         return true;
     }
 
+    static void interpolate(Frame& out, const Frame& from, const Frame& to, BYTE mix) {
+        const unsigned a = 255u - mix, b = mix;
+        // Pair B/R and G/A into independent 16-bit lanes. The rounded divide by
+        // 255 below never carries between lanes (each weighted sum <= 65025).
+        constexpr Pixel lanes = 0x00ff00ffu;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const Pixel p = from[i], q = to[i];
+            Pixel br = (p & lanes) * a + (q & lanes) * b + 0x00800080u;
+            Pixel ga = ((p >> 8) & lanes) * a + ((q >> 8) & lanes) * b + 0x00800080u;
+            br += (br >> 8) & lanes;
+            ga += (ga >> 8) & lanes;
+            out[i] = ((br >> 8) & lanes) | (ga & ~lanes);
+        }
+    }
+
     static Pixel bilinear(const Pixel* p, int stride, unsigned fx, unsigned fy) {
         Pixel value = 0;
         for (int shift = 0; shift < 32; shift += 8) {
@@ -152,7 +180,11 @@ public:
         static constexpr const wchar_t* names[] = {
             L"idle.png", L"walk1.png", L"walk2.png", L"walk3.png", L"walk4.png",
             L"tap.png", L"grab.png", L"call.png", L"sit.png", L"sleep.png",
-            L"dizzy.png", L"jump.png"
+            L"dizzy.png", L"jump.png", L"crouch.png", L"launch.png",
+            L"slide.png", L"land.png", L"push1.png", L"push2.png", L"push3.png", L"push4.png",
+            L"laugh1.png",L"laugh2.png",L"laugh3.png",L"laugh4.png",
+            L"laugh5.png",L"laugh6.png",L"laugh7.png",L"laugh8.png",
+            L"look1.png",L"look2.png",L"look3.png",L"look4.png"
         };
         try {
             Ptr<IWICImagingFactory> factory;
@@ -172,19 +204,42 @@ public:
     }
 
     bool paint(HWND window, int x, int y, int pose, bool mirror, int angle = 0,
-               BYTE opacity = 255) {
+               BYTE opacity = 255, int prev = 0, BYTE mix = 255) {
         if (!current || !window) return false;
         Set& s = *current;
-        if (pose < 0 || static_cast<size_t>(pose) >= s.frames.size() ||
-            s.frames[pose].empty()) pose = 0;
+        pose = s.resolve(pose);
+        if (mix != 255) {
+            prev = s.resolve(prev);
+            if (!mix) pose = prev;
+            if (prev == pose) mix = 255;
+        }
+        if (mix == 255) prev = 0;
         angle = (angle % 360 + 360) % 360;
         const bool unchanged = s.painted == window && s.lastPose == pose &&
+                               s.lastPrev == prev && s.lastMix == mix &&
                                s.lastMirror == mirror && s.lastAngle == angle;
         if (unchanged && s.lastOpacity == opacity) {
             return SetWindowPos(window, nullptr, x, y, 0, 0,
                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER) != FALSE;
         }
-        if (!unchanged) draw(s, s.frames[pose], mirror, angle);
+        if (!unchanged) {
+            if (mix != 255) {
+                try {
+                    // If input interrupted an unfinished transition, start from the
+                    // actual last composite, not the pose we had been approaching.
+                    if (!s.painted || pose!=s.lastPose || prev!=s.lastPrev || mix<s.lastMix) {
+                        s.continuing=s.painted && s.lastMix!=255 && prev==s.lastPose;
+                        if (s.continuing) s.interrupted=s.scratch;
+                    }
+                    if (s.scratch.empty()) s.scratch.resize(s.frames[pose].size());
+                }
+                catch (const std::bad_alloc&) { return false; }
+                interpolate(s.scratch, s.continuing?s.interrupted:s.frames[prev], s.frames[pose], mix);
+                draw(s, s.scratch, mirror, angle);
+            } else {
+                draw(s, s.frames[pose], mirror, angle);
+            }
+        }
         POINT dest{x, y}, src{};
         SIZE size{s.extent, s.extent};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
@@ -195,12 +250,19 @@ public:
         }
         s.painted = window;
         s.lastPose = pose;
+        s.lastPrev = prev;
+        s.lastMix = mix;
         s.lastMirror = mirror;
         s.lastAngle = angle;
         s.lastOpacity = opacity;
         return true;
     }
 
+    bool has(int first,int last) const {
+        if(!current||first<0||last>=int(current->frames.size()))return false;
+        for(int i=first;i<=last;++i)if(current->frames[i].empty())return false;
+        return true;
+    }
     int extent() const { return current ? current->extent : 0; }
     void clear() { current.reset(); }
     ~Sprites() = default;

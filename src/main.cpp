@@ -11,6 +11,7 @@
 #include <cstdio>
 #include "sprites.h"
 #include "motion.h"
+#include "frame_clock.h"
 #include "volume.h"
 
 #pragma comment(lib,"shell32.lib")
@@ -20,9 +21,9 @@
 using namespace pet;
 using std::wstring;
 constexpr UINT TRAY=WM_APP+1,VOLUME=WM_APP+2,WAKE=WM_APP+3;
-constexpr UINT_PTR FRAME=17, RETRY_TRAY=18;
+constexpr UINT_PTR RETRY_TRAY=18;
 constexpr wchar_t APP[]=L"尾巴鼠标伴侣", CLASSNAME[]=L"TailCursor.Controller.1";
-enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,
+enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,LAUGH,GLANCE,
                   SMALL=20,MEDIUM,LARGE,XLARGE_PET,FIRST=100 };
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
@@ -53,13 +54,14 @@ class Companion {
     HWND owner=nullptr,overlay=nullptr;
     UINT restart=RegisterWindowMessageW(L"TaskbarCreated");
     NOTIFYICONDATAW ni{};
-    bool tray=false,paused=false,eco=true,sound=true,volumeOn=true;
+    bool tray=false,paused=false,eco=false,sound=true,volumeOn=true;
     unsigned attempts=0;
     bool testing=false,inMenu=false,raw=false,hidden=false,dirty=true;
-    bool liveTest=false;
+    bool liveTest=false,tickPending=false;
     UINT sizeIndex=1;
     int pixels=0;
-    Ms next=0,lastSound=0;
+    FrameClock timing;
+    Ms lastSound=0;
     HMONITOR monitor=nullptr;
     Rect bounds{};
     UINT dpi=96;
@@ -74,7 +76,7 @@ class Companion {
         if(SUCCEEDED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,dir))){
             config=wstring(dir)+L"\\TailCursor\\settings.ini";
             sizeIndex=std::min(3u,GetPrivateProfileIntW(L"Pet",L"Size",1,config.c_str()));
-            eco=GetPrivateProfileIntW(L"Pet",L"Eco",1,config.c_str())!=0;
+            eco=GetPrivateProfileIntW(L"Pet",L"Eco",0,config.c_str())!=0;
             sound=GetPrivateProfileIntW(L"Pet",L"Sound",1,config.c_str())!=0;
             volumeOn=GetPrivateProfileIntW(L"Pet",L"Volume",1,config.c_str())!=0;
             wchar_t buf[256]{};
@@ -118,6 +120,7 @@ class Companion {
         if(current!=name)stopSound();
         pixels=px; current=name; sizeIndex=index;
         if(!rescale)motion.reset();
+        motion.setIdlePacks(sprites.has(Grin,LaughFold),sprites.has(Stare,Glance));
         dirty=true;
         return true;
     }
@@ -130,11 +133,13 @@ class Companion {
     void screen(POINT pt){
         HMONITOR m=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
         if(m==monitor)return;
-        MONITORINFO mi{};mi.cbSize=sizeof(mi);
+        MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);
         if(!GetMonitorInfoW(m,&mi))return;
         const RECT& b=mi.rcMonitor;
         bounds={b.left,b.top,b.right,b.bottom};
         monitor=m;
+        DEVMODEW mode{};mode.dmSize=sizeof(mode);
+        timing.display(EnumDisplaySettingsW(mi.szDevice,ENUM_CURRENT_SETTINGS,&mode)?mode.dmDisplayFrequency:60);
         UINT x=96,y=96;
         if(FAILED(GetDpiForMonitor(m,MDT_EFFECTIVE_DPI,&x,&y)))x=96;
         if(dpi!=x){
@@ -168,39 +173,43 @@ class Companion {
         if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse)))return false;
         raw=on;return true;
     }
-    void disarm(){
-        if(next)KillTimer(owner,FRAME);
-        next=0;
-    }
-    void schedule(unsigned ms){
-        if(testing||paused||!ms)return;
-        const Ms now=GetTickCount64();
-        if(next && next<=now+ms)return;
-        if(SetTimer(owner,FRAME,ms,nullptr))next=now+ms;
+    void wake(){if(!testing&&!paused&&!inMenu&&!tickPending)timing.input();}
+    bool pump(DWORD timeout=INFINITE){
+        tickPending=timing.wait(timeout);
+        // Bound message draining so a high polling rate cannot starve a pending paint.
+        MSG msg{};
+        for(int n=0;n<64&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++n){
+            if(msg.message==WM_QUIT)return false;
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        if(tickPending)update();
+        tickPending=false;
+        return true;
     }
     bool render(Ms now,POINT pt){
         screen(pt);
         auto v=motion.frame(now,pt.x,pt.y,pixels,bounds,eco);
         if(dirty||v.x!=last.x||v.y!=last.y||v.pose!=last.pose||v.angle!=last.angle||
-           v.mirror!=last.mirror||v.alpha!=last.alpha){
+           v.mirror!=last.mirror||v.alpha!=last.alpha||v.mix!=last.mix||
+           (v.mix<255&&v.prev!=last.prev)){
             int pad=sprites.extent()/2;
-            if(!sprites.paint(overlay,v.x-pad,v.y-pad,v.pose,v.mirror,v.angle,v.alpha))return false;
+            if(!sprites.paint(overlay,v.x-pad,v.y-pad,v.pose,v.mirror,v.angle,v.alpha,v.prev,v.mix))return false;
             dirty=false;
         }
         last=v;
-        schedule(v.delay);
         return true;
     }
     void update(){
-        disarm();
-        if(paused||inMenu)return;
+        if(paused||inMenu){timing.stop();return;}
         CURSORINFO c{};c.cbSize=sizeof(c);
         if(!GetCursorInfo(&c)||c.flags!=CURSOR_SHOWING){
             if(!hidden)ShowWindow(overlay,SW_HIDE);
-            hidden=true;motion.reset();
+            hidden=true;motion.reset();timing.stop();
             return;
         }
-        if(!render(GetTickCount64(),c.ptScreenPos)){dirty=true;schedule(500);return;}
+        if(!render(timing.now(),c.ptScreenPos)){dirty=true;timing.later(500);return;}
+        if(last.delay==View::Animate)timing.frame(eco);
+        else timing.later(last.delay);
         if(hidden){
             SetWindowPos(overlay,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
             hidden=false;
@@ -215,17 +224,17 @@ class Companion {
         auto& m=data.data.mouse;
         USHORT f=m.usButtonFlags;
         if(f){
-            POINT pt{}; GetCursorPos(&pt); const Ms now=GetTickCount64();
+            POINT pt{}; GetCursorPos(&pt); const Ms now=timing.now();
             if(f&RI_MOUSE_LEFT_BUTTON_DOWN)motion.click(now,true,true,pt.x,pt.y);
             if(f&RI_MOUSE_LEFT_BUTTON_UP)motion.click(now,true,false,pt.x,pt.y);
             if(f&RI_MOUSE_RIGHT_BUTTON_DOWN)motion.click(now,false,true,pt.x,pt.y);
-            if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))motion.wheel(now,static_cast<SHORT>(m.usButtonData)>0?1:-1);
+            if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))motion.wheel(now,static_cast<SHORT>(m.usButtonData));
         }
-        if(!next||next>GetTickCount64()+40)schedule(10);
+        wake();
     }
     void react(bool audible){
         if(paused||inMenu)return;
-        Ms now=GetTickCount64();
+        Ms now=timing.now();
         motion.action(now,Call,525);
         if(audible && sound && !testing && !liveTest && (!lastSound||now-lastSound>850)){
             lastSound=now;
@@ -233,14 +242,14 @@ class Companion {
             if(!exists(path))path=root+L"\\chirp.wav";
             if(exists(path))PlaySoundW(path.c_str(),nullptr,SND_ASYNC|SND_FILENAME|SND_NODEFAULT|SND_NOSTOP);
         }
-        schedule(10);
+        wake();
     }
     void error(const wchar_t* text){
         if(!testing)MessageBoxW(nullptr,text,APP,MB_ICONWARNING|MB_OK);
     }
     bool run(bool on){
         if(!on){
-            paused=true;disarm();
+            paused=true;timing.stop();
             stopSound();
             if(raw)listen(false);
             volume.stop();
@@ -250,7 +259,7 @@ class Companion {
             if(!listen(true))return false;
             paused=false;
             if(volumeOn)volume.start(owner,VOLUME);
-            motion.reset();motion.action(GetTickCount64(),Jump,465);
+            motion.reset();motion.action(timing.now(),Jump,465);
             hidden=true;dirty=true;
             update();
         }
@@ -262,6 +271,7 @@ class Companion {
         if(id==OPEN){ShellExecuteW(nullptr,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return true;}
         if(id==PAUSE){if(!run(paused))error(L"暂时无法接收鼠标输入。");return true;}
         if(id==SHOW){react(true);return true;}
+        if(id==LAUGH||id==GLANCE){motion.preview(id==LAUGH);wake();return true;}
         bool ok=true;
         if(id==ECO)eco=!eco;
         else if(id==SOUND){sound=!sound;if(sound)react(true);else stopSound();}
@@ -278,12 +288,13 @@ class Companion {
             error(L"角色载入失败，已保留原角色。请检查角色文件夹里的 idle.png 是否有效。");
             return false;
         }
-        if(dirty&&!paused)motion.action(GetTickCount64(),Jump,450);
-        tip();save();schedule(10);return true;
+        if(dirty&&!paused)motion.action(timing.now(),Jump,450);
+        tip();save();wake();return true;
     }
     void menu(){
         if(inMenu)return;
         inMenu=true;
+        timing.stop();
         motion.cancelHold();
         scan();
         HMENU m=CreatePopupMenu(), characters=CreatePopupMenu(), size=CreatePopupMenu();
@@ -303,6 +314,8 @@ class Companion {
         AppendMenuW(m,volumeOn?MF_CHECKED:MF_STRING,ENABLE_VOL,L"调音量时回应");
         AppendMenuW(m,sound?MF_CHECKED:MF_STRING,SOUND,L"开启叫声");
         AppendMenuW(m,paused?MF_GRAYED:MF_STRING,SHOW,L"打个招呼");
+        if(sprites.has(Stare,Glance))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,GLANCE,L"惊鸿一瞥");
+        if(sprites.has(Grin,LaughFold))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,LAUGH,L"捧腹大笑");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,QUIT,L"退出");
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(owner);
@@ -312,7 +325,7 @@ class Companion {
         DestroyMenu(m);
         inMenu=false;
         if(id)command(id);
-        if(!paused)schedule(10);
+        wake();
     }
     static LRESULT CALLBACK dispatch(HWND h,UINT msg,WPARAM w,LPARAM l){
         auto self=reinterpret_cast<Companion*>(GetWindowLongPtrW(h,GWLP_USERDATA));
@@ -323,8 +336,7 @@ class Companion {
         switch(msg){
         case WM_INPUT:self->mouseEvent(l);break;
         case WM_TIMER:
-            if(w==FRAME)self->update();
-            else if(w==RETRY_TRAY&&!self->tray)self->recoverTray();
+            if(w==RETRY_TRAY&&!self->tray)self->recoverTray();
             return 0;
         case TRAY:
             if(l==WM_RBUTTONUP)self->menu();
@@ -341,7 +353,7 @@ class Companion {
             else self->react(false);
             return 0;
         case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:case WM_POWERBROADCAST:
-            self->monitor=nullptr;self->dirty=true;self->schedule(30);break;
+            self->monitor=nullptr;self->dirty=true;self->wake();break;
         case WM_CLOSE:PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(h,msg,w,l);
@@ -365,6 +377,7 @@ class Companion {
 public:
     int start(bool test, bool live){
         testing=test;liveTest=live;
+        motion.seed(static_cast<unsigned>(timing.now())^GetCurrentProcessId());
         if(!create()){error(L"无法创建透明窗口。");return 2;}
         if(testing)return check();
         if(!liveTest)prefs();
@@ -373,13 +386,12 @@ public:
         if(!addTray()){error(L"无法创建托盘图标。请在 Windows 资源管理器启动后重试。");return 4;}
         if(!run(true)){error(L"无法接收鼠标输入。");return 5;}
         if(liveTest)return liveCheck();
-        MSG m{};
-        while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}
+        while(pump()){}
         return 0;
     }
     int liveCheck();
     ~Companion(){
-        disarm();
+        timing.stop();
         stopSound();
         if(raw)listen(false);
         volume.stop();
@@ -391,20 +403,49 @@ public:
 
 #include "check.h"
 
+// Only opt-in updates hand off to the new process. Use the existing controller's
+// normal shutdown path and never terminate a process or modify startup settings.
+static bool requestHandoff(HWND prior){
+    DWORD pid=0;
+    if(!prior||!GetWindowThreadProcessId(prior,&pid))return false;
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);
+    if(!process)return false;
+    wchar_t path[32768]{};DWORD count=32768;
+    const auto here=executableDir();
+    bool ok=QueryFullProcessImageNameW(process,0,path,&count)!=FALSE;
+    if(ok){
+        const wstring oldName=path;
+        auto base=oldName.substr(oldName.find_last_of(L'\\')+1);
+        const auto archive=here.substr(0,here.rfind(L'\\'))+L"\\build\\TailCursor-v";
+        ok=_wcsicmp(base.c_str(),L"TailCursor.exe")==0||
+           _wcsnicmp(oldName.c_str(),archive.c_str(),archive.size())==0;
+    }
+    if(ok)ok=exists(here+L"\\Characters\\Nailoong\\idle.png")&&
+             PostMessageW(prior,WM_CLOSE,0,0)&&WaitForSingleObject(process,4000)==WAIT_OBJECT_0;
+    CloseHandle(process);
+    return ok;
+}
+
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
     const bool testing=wcscmp(args,L"--check")==0;
+    const bool replace=wcscmp(args,L"--replace")==0;
+    const bool live=wcscmp(args,L"--live-check")==0;
     HANDLE mutex=nullptr;
     if(!testing){
         mutex=CreateMutexW(nullptr,FALSE,L"Local\\TailCursor.Nailoong.1");
         if(mutex&&GetLastError()==ERROR_ALREADY_EXISTS){
-            if(auto prior=FindWindowW(CLASSNAME,APP))PostMessageW(prior,WAKE,0,0);
-            CloseHandle(mutex);return 0;
+            auto prior=FindWindowW(CLASSNAME,APP);
+            if(!replace){
+                if(prior&&!live)PostMessageW(prior,WAKE,0,0);
+                CloseHandle(mutex);return live?18:0;
+            }
+            if(!requestHandoff(prior)){CloseHandle(mutex);return 19;}
         }
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
     int code=0;
-    {Companion app;code=app.start(testing,wcscmp(args,L"--live-check")==0);}
+    {Companion app;code=app.start(testing,live);}
     CoUninitialize();
     if(mutex)CloseHandle(mutex);
     return code;

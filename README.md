@@ -1,29 +1,48 @@
-# 尾巴鼠标伴侣
+# TailCursor · 尾巴鼠标伴侣
 
-适用于 Windows 10 1703 及以上的 x64 桌面。双击 `dist/TailCursor.exe`，托盘左键暂停，右键设置。角色扩展格式见 [使用说明](dist/使用说明.txt)。
+适用于 Windows 10 1703 及以上的 x64 桌面鼠标伴侣。原生 Win32 实现，保留系统指针，角色跟在旁边。内置奶龙和小蓝企鹅，离线运行。
+
+[下载免安装包](https://github.com/RoverLion/TailCursor/releases/latest) · [使用与角色扩展说明](dist/使用说明.txt) · [眼神动作放大预览](Glance.gif)
+
+![鼠标跟随、推行、滚轮、待机和角色切换](Preview.gif)
+
+## 使用
+
+完整解压后双击 `TailCursor.exe`。更新时先退出旧版。托盘左键暂停或恢复，右键可调大小、音效、省电模式，也可以直接试「惊鸿一瞥」和「捧腹大笑」。
+
+- 移动时角色跟随，左键出拳，长按拖拽会交替蹬地向前推，松开时收手。右键蓄力起跳。
+- 向上滚动会跃起，向下滚动会坐滑。连续滚动会延长动作，反向时从当前高度过渡。
+- 奶龙静止满 3 秒时只抽一次。50% 站着发呆再瞥一眼，40% 坐下，10% 站着捧腹大笑。满 12 秒后睡着。
+- 调节默认主音量会触发欢呼。可以静音。两种待机彩蛋默认无声。
+- 自定义角色只需在 `Characters` 下新建一个目录并放入 `idle.png`。旧素材包仍然可用。
 
 ## 编译与测试
 
-安装 Visual Studio 2019 或更新版的 C++ 桌面开发工具和 Windows 10 SDK，使用 x64 开发人员命令提示符在项目目录运行 `build.cmd`。程序静态链接 C++ 运行库。PNG 和 WAV 随发布目录提供，编译和运行不依赖 Node 或 Python。
+使用 Visual Studio 2019 或更新版本的 C++ 桌面工具及 Windows 10 SDK。在 x64 开发人员命令提示符中运行 `build.cmd`，输出到 `dist`。运行库静态链接，程序运行不需要 Node 或 Python。
 
-- `dist\TailCursor.exe --check` 检查透明窗口、动作时序、真实图像加载、坏包回退、切换角色与 GDI 对象计数。结果写入程序旁的 check.txt。不会移动系统鼠标或调节音量。
-- `dist\TailCursor.exe --live-check` 在没有运行其他实例时显示约 18 秒，默认角色、静音、不保存偏好，写入 live-check.txt 后自动退出。停止操作可观察睡眠状态。内存统计来自 GetProcessMemoryInfo。CPU 时间粒度有限，短时为零表示未测得可计量的 CPU 时间。
-- `python tools\release.py` 生成免安装包和源码包，并校验包内容。
+- `dist\TailCursor.exe --check` 使用隐藏分层窗口，检查动画衔接、滚轮反向、推行、静止抽取、睡眠、角色回退与 GDI 对象计数。程序旁的 check.txt 会列出 60 Hz 与 120 Hz 的帧间隔统计。结果取决于主机负载，不能当作实际显示帧率。
+- `dist\TailCursor.exe --live-check` 在没有正常实例运行时显示约 18 秒，静音、不保存偏好，写入 live-check.txt 后自动退出。
+- `python tools\release.py` 生成免安装包和源码包，校验文件字节。
 
-## 设计
+## 运行机制
 
-Win32 的无激活、鼠标穿透分层窗口承载角色，保留系统指针和原始点击位置。Raw Input 只注册鼠标，Core Audio 只订阅默认输出设备主音量变化。输入触发有限时长的动画。坐下和睡觉按截止时间调度，睡眠后没有周期性动画定时器。托盘菜单使用系统原生控件。
+无激活、鼠标穿透的分层窗口承载角色。Raw Input 只注册鼠标，Core Audio 订阅默认输出设备的主音量变化。没有键盘监听、鼠标轨迹记录或开机启动项。
 
-`src/motion.h` 负责状态、坐标和时间，`src/sprites.h` 使用系统 WIC 解码 PNG，预乘透明度后按目标尺寸缓存。切换时先验证新包，再交换并释放旧帧。只有位移变化时复用上一幅图。自定义角色只包含数据文件，不加载扩展代码。角色列表在打开菜单时扫描，最多显示 200 个。
+`src/frame_clock.h` 使用高精度单次等待计时器和性能计数器，旧系统可降级。根据当前屏幕刷新率选取目标频率，默认最高 144 Hz，省电模式最高 45 Hz。动作结束后仅等待下一次状态变化，睡着后停止动画计时。独占全屏、隐藏指针和受保护桌面上可能无法显示。
+
+`src/motion.h` 负责状态、步态、视线和轨迹。动作打断时从当前姿态过渡。`src/sprites.h` 按显示尺寸缓存当前角色。图层按预乘透明度混合，单纯位移时复用上一帧。托盘菜单使用系统原生控件。
 
 ## 可选美术工具
 
-角色动作表由内置 ImageGen 生成，描述见 [art/prompts.md](art/prompts.md)。原图和预览不放入免安装包。可选工具使用 Node 22 和 sharp 0.35.6。运行 `node tools/pack.cjs` 从两张透明动作表重新切分角色图和图标。若需重新生成演示，在 x64 开发人员命令提示符运行以下命令，确保已建好 build 目录。
+动作图由内置 ImageGen 生成，描述见 [art/prompts.md](art/prompts.md)。站姿和坐姿保留初版帧，瞥眼仅驱动原有两只眼睛内的瞳孔。运行时不联网生成图像。源码中的原始动作表不放入免安装包。
+
+安装 Node 22 和 sharp 0.35.6 后可运行 `node tools/pack.cjs` 打包素材。`node tools/eyes.cjs` 会核对眼睛以外的像素并生成放大演示。若需重新生成完整演示，在项目目录下运行以下命令。
 
 ```bat
+if not exist build mkdir build
 cl /nologo /O1 /std:c++17 /EHsc tools\demo.cpp /Fobuild\demo.obj /Febuild\demo.exe
 build\demo.exe >build\trace.txt
 node tools\demo.cjs
 ```
 
-预览调用相同的动作逻辑，用脚本输入演示各状态，压缩了待机时间，放大显示角色并添加点击标记和字幕。实际桌面只显示人物，保留系统原始鼠标。
+演示使用相同的动作逻辑。为便于观看，预览放大了角色，压缩了等待时间，并加入指针标记和字幕。
