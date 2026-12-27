@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include "pose_names.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -23,7 +24,7 @@ class Sprites {
     template<class T> using Ptr = Microsoft::WRL::ComPtr<T>;
 
     struct Set {
-        std::array<Frame, 61> frames;
+        std::array<Frame, pet::poseCount> frames;
         Frame scratch, interrupted, turnSource;
         bool continuing=false;
         int side = 0, extent = 0;
@@ -183,30 +184,15 @@ class Sprites {
 public:
     bool load(const std::wstring& folder, int px) {
         if (px < 1 || px > 1024) return false;
-        static constexpr const wchar_t* names[] = {
-            L"idle.png", L"walk1.png", L"walk2.png", L"walk3.png", L"walk4.png",
-            L"tap.png", L"grab.png", L"call.png", L"sit.png", L"sleep.png",
-            L"dizzy.png", L"jump.png", L"crouch.png", L"launch.png",
-            L"slide.png", L"land.png", L"push1.png", L"push2.png", L"push3.png", L"push4.png",
-            L"laugh1.png",L"laugh2.png",L"laugh3.png",L"laugh4.png",
-            L"laugh5.png",L"laugh6.png",L"laugh7.png",L"laugh8.png",
-            L"look1.png",L"look2.png",L"look3.png",L"look4.png",L"right.png",
-            L"sit1.png", L"sit2.png", L"sit3.png", L"sit4.png",
-            L"lie1.png", L"lie2.png", L"lie3.png", L"lie4.png",
-            L"hear1.png", L"hear2.png", L"hear3.png", L"hear4.png",
-            L"comic1.png", L"comic2.png", L"comic3.png", L"comic4.png",
-            L"comic5.png", L"comic6.png", L"comic7.png", L"comic8.png",
-            L"cheer1.png", L"cheer2.png", L"cheer3.png", L"cheer4.png",
-            L"hold1.png", L"hold2.png", L"hold3.png", L"hold4.png"
-        };
-        static_assert(sizeof(names) / sizeof(*names) == std::tuple_size<decltype(Set::frames)>::value);
         try {
             Ptr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                 IID_PPV_ARGS(factory.GetAddressOf())))) return false;
             auto candidate = std::make_unique<Set>();
             for (size_t i = 0; i < candidate->frames.size(); ++i) {
-                if (!decode(factory.Get(), folder + L"\\" + names[i], px, candidate->frames[i])
+                const char* name=pet::files[i];
+                const std::wstring filename(name,name+std::char_traits<char>::length(name));
+                if (!decode(factory.Get(), folder + L"\\" + filename, px, candidate->frames[i])
                     && i == 0) return false;
             }
             if (!candidate->allocate(px)) return false;

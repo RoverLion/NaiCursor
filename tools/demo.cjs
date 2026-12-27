@@ -2,15 +2,13 @@ const sharp=require('sharp'), fs=require('node:fs');
 const w=560,h=232,side=88,frameMs=20;
 const rgba={width:w,height:h,channels:4};
 const sprite={width:side,height:side,channels:4};
-const series=(prefix,n)=>Array.from({length:n},(_,i)=>prefix+(i+1));
-const names=['idle',...series('walk',4),'tap','grab','call','sit','sleep',
-             'dizzy','jump','crouch','launch','slide','land',...series('push',4),
-             ...series('laugh',8),...series('look',4),'right',...series('sit',4),
-             ...series('lie',4),...series('hear',4),...series('comic',8),
-             ...series('cheer',4),...series('hold',4)];
-const labels=['跟随鼠标','连续点击','拖动 · 蹬地向前推','向上滚动 · 跃起','连续上滚 · 空中停留',
-              '向下滚动 · 坐滑','连续下滚 · 持续滑行','右键 · 起手式','连续调节音量','坐下休息',
-              '进入梦乡','唤醒','站着发呆 · 惊鸿一瞥','待机彩蛋 · 捧腹大笑','听到了，听到了'];
+const manifest=fs.readFileSync('src/pose_names.h','utf8');
+const names=Array.from(manifest.matchAll(/"([^"]+\.png)"/g),match=>match[1]);
+if(names[0]!=='idle.png')throw new Error('Missing pose manifest');
+const labels=['跟随鼠标','连续出拳','拖动 · 蹬地向前推','上滚 · 跃起','连续上滚 · 腾空',
+              '下滚 · 坐滑','连续下滚 · 滑行','右键 · 起手式','连续调节音量','快速摇晃 · 竖中指',
+              '坐下休息','进入梦乡','起身','惊鸿一瞥','捧腹大笑','听到了，听到了',
+              '按住左键 · 蹬地前推','停住 · 双手扶稳','反向拖动 · 转身接力','继续推行','松开 · 收手站稳'];
 const trace=fs.readFileSync('build/trace.txt','utf8').trim().split(/\r?\n/).map(row=>row.trim().split(/\s+/).map(Number));
 const svg=(width,height,s)=>Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'">'+s+'</svg>');
 const background=svg(w,h,'<defs><radialGradient id="bg" cx=".5" cy=".48" r=".65"><stop stop-color="#354458"/><stop offset="1" stop-color="#202836"/></radialGradient><pattern id="p" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r=".8" fill="#566070" opacity=".55"/></pattern></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="100%" fill="url(#p)"/>');
@@ -43,10 +41,7 @@ async function loadFrames(){
     const root='dist/Characters/Nailoong/';
     const frames=[];
     for(const name of names){
-        const path=root+name+'.png';
-        frames.push(fs.existsSync(path)
-            ?await sharp(path).resize(side,side,{fit:'contain',background:'#00000000'}).ensureAlpha().raw().toBuffer()
-            :frames[0]);
+        frames.push(await sharp(root+name).resize(side,side,{fit:'contain',background:'#00000000'}).ensureAlpha().raw().toBuffer());
     }
     return frames;
 }
@@ -71,10 +66,20 @@ function clip(index,file,samples){
         indices.push(frames.length-1);
         delays[frames.length-1]+=frameMs;
     }
-    return {file,frames,delays,samples:samples.map(([tag,offset])=>{
-        const i=rows.findIndex(row=>row[8]===tag)+offset;
-        if(rows[i]?.[8]!==tag)throw new Error('Invalid review frame for '+labels[tag]);
-        return indices[i];
+    // Pick actual rendered poses for the contact sheet. Prefer a settled frame
+    // over a mid-blend if the animation timing changes between versions.
+    return {file,frames,delays,samples:samples.map(([tag,offset,pose])=>{
+        const start=rows.findIndex(row=>row[8]===tag);
+        if(start<0||rows[start+offset]?.[8]!==tag)throw new Error('Invalid review frame for '+labels[tag]);
+        let best=-1,score=Infinity;
+        for(let i=start;rows[i]?.[8]===tag;++i){
+            const row=rows[i];
+            if(pose&&!pose.test(names[row[4]]))continue;
+            const cost=Math.abs(i-start-offset)+(510-row[14]-row[15])/32;
+            if(cost<score){best=i;score=cost;}
+        }
+        if(best<0)throw new Error('Missing review pose '+pose+' for '+labels[tag]);
+        return indices[best];
     })};
 }
 const bytes=w*h*4;
@@ -139,13 +144,24 @@ async function render({file,frames,delays,samples},pictures,poses,bg,titles,pane
 async function demo(){
     const poses=await loadFrames(),titles=[],panels=[];
     const bg=await sharp(background).ensureAlpha().raw().toBuffer();
+    const font=process.platform==='win32'
+        ?{font:'Microsoft YaHei Bold 15',fontfile:'C:/Windows/Fonts/msyhbd.ttc'}
+        :{font:process.platform==='darwin'?'PingFang SC SemiBold 15':'Noto Sans CJK SC Bold 15'};
     for(const label of labels){
-        const text={text:'<span foreground="#EAF1FA">'+label+'</span>',font:'Microsoft YaHei Bold 15',fontfile:'C:/Windows/Fonts/msyhbd.ttc',rgba:true};
+        const text={text:'<span foreground="#EAF1FA">'+label+'</span>',...font,rgba:true};
         titles.push(await sharp({text}).png().toBuffer({resolveWithObject:true}));
     }
     const clips=[
-        clip(0,'Preview.gif',[[0,15],[1,5],[2,20],[3,11],[4,27],[5,12],[6,27],[7,15],[8,20]]),
-        clip(1,'Idle.gif',[[9,18],[10,31],[11,12],[12,41],[13,36],[13,96],[13,173],[14,29],[14,75]])
+        clip(0,'Preview.gif',[
+            [0,15],[1,6],[2,20],[3,11],[4,27],[5,12],
+            [6,27],[7,18],[8,20],[9,12],[9,26],[9,54,/^finger7\./]
+        ]),
+        clip(1,'Idle.gif',[
+            [10,21],[11,50],[12,12],[13,41,/^look4\./],
+            [14,96,/^comic3\./],[14,133,/^roar4\./],[14,210,/^roll4\./],
+            [15,29,/^sway4\./],[15,75,/^sway6\./]
+        ]),
+        clip(2,'Push.gif',[[16,29],[18,44],[20,22]])
     ];
     const pictures=Buffer.allocUnsafe(bytes*Math.max(...clips.map(c=>c.frames.length)));
     for(const c of clips)await render(c,pictures,poses,bg,titles,panels);

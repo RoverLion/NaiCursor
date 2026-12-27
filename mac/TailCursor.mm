@@ -13,7 +13,7 @@ inline int pixel(CGFloat n) {return int(std::lround(n));}
 enum Command { Pause=1, Eco, Sound, VolumeOn, Call, Open, Reload, Settings, Quit,
                Choose, Size=20, Action=30 };
 inline NSString *title(NSString *pack) {
-    return [pack isEqualToString:@"Nailoong"] ? @"奶龙" : pack;
+    return [pack isEqualToString:@"Nailoong"] ? @"奶蛙" : pack;
 }
 }
 
@@ -355,8 +355,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     NSImage *icon=[[NSImage alloc] initWithContentsOfFile:[tc::builtIn() stringByAppendingPathComponent:@"idle.png"]];
     icon.size=NSMakeSize(19,19);
     _status.button.image=icon;
-    _status.button.toolTip=@"尾巴鼠标伴侣";
-    NSMenu *menu=[[NSMenu alloc] initWithTitle:@"尾巴鼠标伴侣"];
+    _status.button.toolTip=@"奶蛙小精灵（鼠标伴侣）";
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@"奶蛙小精灵（鼠标伴侣）"];
     menu.delegate=self;
     _status.menu=menu;
     _settings=[TCSettings new];

@@ -43,7 +43,8 @@ class Motion {
     bool laughPack=false,lookPack=false,checked=false;
     bool guardPack=false,restPack=false,hearPack=false,arms=false;
     bool expanded=false,manual=false;
-    double pace=0,strokeX=0,strokeY=0,priorX=0,priorY=0;
+    double pace=0,strokeX=0,strokeY=0,priorX=0,priorY=0,sideVelocity=0,load=0;
+    int anchorX=0,anchorY=0;
     Ms coolDown=0,gripAt=0;
     Ms heardAt=noLaugh,chargeUntil=0,riseAt=0,riseEnd=0,turned=0,holdAt=0;
     bool turning=false;
@@ -77,12 +78,25 @@ class Motion {
         if(!expanded)return (push?Push1:Step1)+int(step);
         // Alternate contacts and passing poses, with a separate cycle for load.
         constexpr int run[]={Step1,Stride1,Step2,Stride2,Step3,Stride3,Step4,Stride4};
-        constexpr int load[]={Push1,Drive3,Push2,Drive4,Push3,Drive1,Push4,Drive2};
-        return (push?load:run)[int(2*step)%8];
+        constexpr int pushCycle[]={Push1,Drive3,Push2,Drive4,Push3,Drive1,Push4,Drive2};
+        return (push?pushCycle:run)[int(2*step)%8];
     }
     static void ease(double& v,double target,double dt,double tau,double epsilon=.002){
         v+=(target-v)*(1-std::exp(-dt/tau));
         if(std::abs(target-v)<epsilon)v=target;
+    }
+    void turnToPointer(double dt){
+        // Critically damped turn. A second reversal inherits the current
+        // velocity, and a long idle gap cannot advance a new turn by 50 ms.
+        if(side==targetSide&&sideVelocity==0)return;
+        if(sideVelocity==0)dt=std::min(dt,16.);
+        const double w=dragging?1./24.:1./32.;
+        const double d=side-targetSide, impulse=sideVelocity+w*d, decay=std::exp(-w*dt);
+        side=targetSide+(d+impulse*dt)*decay;
+        sideVelocity=(sideVelocity-impulse*w*dt)*decay;
+        if(std::abs(side-targetSide)<.002&&std::abs(sideVelocity)<.0001){
+            side=targetSide;sideVelocity=0;
+        }
     }
     void activity(Ms now){
         active=now;checked=false;laughAt=glanceAt=heardAt=noLaugh;manual=false;
@@ -302,7 +316,9 @@ public:
         const double travel=std::hypot(double(dx),double(dy));
         if(fresh)activity(now);
         else if(dx||dy){
-            if(restPack&&!wakeStage&&now>=until&&!scroll&&restIndex(pose)>0){
+            const bool previewJitter=manual&&std::hypot(double(mx-anchorX),double(my-anchorY))<=std::max(7.,size*.22)
+                &&now-active<(laughAt!=noLaugh?laughLength:heardAt!=noLaugh?2700:1640);
+            if(!previewJitter&&restPack&&!wakeStage&&now>=until&&!scroll&&restIndex(pose)>0){
                 standUp(now,false);
             }else if(!restPack&&now-active>=12000&&now>=until&&!scroll)action(now,Jump,420);
             if(now-active>300){leg=0;turns=0;dir=0;}
@@ -314,7 +330,9 @@ public:
             if(dx){
                 if(dx*leg<0)leg=0;
                 leg+=dx;
-                if(std::abs(leg)>size*(dragging?.18:.42))targetSide=leg>0?-1:1;
+                if(std::abs(leg)>size*(dragging?.23:.42)&&
+                   (!expanded||dragging||(turns<2&&!(effect==Finger1&&now<until))))
+                    targetSide=leg>0?-1:1;
                 if(!expanded&&std::abs(leg)>=std::max(56,size) && dir!=(dx>0?1:-1)){
                     dir=dx>0?1:-1;
                     turns=(now-lastTurn<260)?turns+1:1;
@@ -337,8 +355,7 @@ public:
                 }
                 stepUntil=now+(expanded&&dragging?126:88);
             }
-            if(!manual||now-active>=(laughAt!=noLaugh?laughLength:heardAt!=noLaugh?2700:1640))
-                activity(now);
+            if(!previewJitter)activity(now);
         }
         if(queued){
             activity(now);scroll=pendingWheel=0;until=0;recover=stepUntil=0;raised=0;cancelHold();
@@ -348,6 +365,7 @@ public:
             else if(queued==Hear1)heardAt=ready;
             else {holdAt=ready;glanceAt=ready+400;}
             manual=queued!=Finger1;checked=manual;queued=0;
+            anchorX=mx;anchorY=my;
         }
         lastX=mx;lastY=my;before=now;
         const auto age=now-active;
@@ -374,6 +392,7 @@ public:
         else if(bounds.r-mx<size+8)targetSide=-1;
         const bool oldMirror=mirror;
         if(fresh)side=targetSide;
+        else if(expanded)turnToPointer(dt);
         else ease(side,targetSide,dt,dragging?20.:37.);
         if(side>.14)mirror=true;
         else if(side<-.14)mirror=false;
@@ -397,7 +416,9 @@ public:
         double offset=(radius+7)*(1-effort)+size*.485*effort;
         const double curve=.23*(1-side*side);
         // Anchor the tips of the outstretched hands to the pointer while pushing.
-        const double ax=mx+offset*side,ay=my+size*(.30-(pushing?(expanded?.036:.062):0.)*effort+curve);
+        ease(load,expanded&&pushing?1.:0.,dt,30.);
+        const double palm=expanded?.078*load:pushing?.062*effort:0.;
+        const double ax=mx+offset*side,ay=my+size*(.30-palm+curve);
         if(fresh){x=ax;y=ay;}
         else{
             // A shorter lag at high speed avoids a catch-up snap after a flick.
@@ -417,8 +438,12 @@ public:
             desired=expanded?(now-gripAt<52?Grab:stepPose(true)):walking?Push1+int(step):Push1;
             if(expanded){
                 const double weight=std::min(1.,pace/.008);
-                rise=.011*std::sin(pi*step)*weight;
                 angle=weight*(1.7+1.5*std::sin(pi*step-.5));
+                // Measured palm centers in the 144 px push and passing keys.
+                // Compensate for shoulder travel and rotation around the grip.
+                constexpr int contact[]={38,40,39,38,43,42,43,44};
+                const int i=desired==Grab?-1:desired>=Drive1?4+desired-Drive1:desired-Push1;
+                if(i>=0)rise=(contact[i]-40.)/144.+.46*std::sin(angle*pi/180.);
             }else if(walking)rise=.014*std::sin(pi*step);
         }else if(scroll)desired=scrollPose(now,rise,slide,angle);
         else if(special){
@@ -522,7 +547,7 @@ public:
         bool settling=x!=ax||y!=ay||side!=targetSide||effort!=(reach?1.:0.)||
                       lift!=rise||shift!=slide||lean!=angle||alpha!=goal;
         unsigned delay=0;
-        if(settling||turning||scroll||pendingWheel||special||walking||laughing||looking||hearing||resting||
+        if(settling||load!=(expanded&&pushing?1.:0.)||turning||scroll||pendingWheel||special||walking||laughing||looking||hearing||resting||
            (expanded&&pushing&&now-gripAt<52)||
            returning||wakeStage||now<recover||mix!=255||(standing&&pose>=Hold1))delay=View::Animate;
         else if(standing&&now<glanceAt)delay=static_cast<unsigned>(glanceAt-now);

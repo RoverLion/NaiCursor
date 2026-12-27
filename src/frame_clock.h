@@ -52,7 +52,7 @@ public:
         phase=0;
     }
     double target(bool eco) const {
-        return refresh/std::ceil(refresh/(eco?45.:144.));
+        return eco?refresh/std::ceil(refresh/45.):std::min(refresh,165.);
     }
     void frame(bool eco){
         const auto period=static_cast<long long>(hz/target(eco)+.5);

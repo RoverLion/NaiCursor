@@ -13,6 +13,7 @@
 #include "motion.h"
 #include "frame_clock.h"
 #include "volume.h"
+#include "hotkeys.h"
 
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"shcore.lib")
@@ -22,8 +23,8 @@ using namespace pet;
 using std::wstring;
 constexpr UINT TRAY=WM_APP+1,VOLUME=WM_APP+2,WAKE=WM_APP+3;
 constexpr UINT_PTR RETRY_TRAY=18;
-constexpr wchar_t APP[]=L"尾巴鼠标伴侣", CLASSNAME[]=L"TailCursor.Controller.1";
-enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,LAUGH,GLANCE,HEAR,
+constexpr wchar_t APP[]=L"奶蛙小精灵（鼠标伴侣）", CLASSNAME[]=L"TailCursor.Controller.1";
+enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,SHORTCUTS,ANIMATION,
                   SMALL=20,MEDIUM,LARGE,XLARGE_PET,FIRST=100 };
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
@@ -37,7 +38,7 @@ static wstring executableDir(){
     return path.substr(0,path.rfind(L'\\'));
 }
 static wstring displayName(const wstring &id){
-    if(id==L"Nailoong")return L"奶龙";
+    if(id==L"Nailoong")return L"奶蛙";
     wstring label;
     for(auto c:id){ label+=c; if(c==L'&')label+=c; }
     return label;
@@ -69,11 +70,14 @@ class Companion {
     Sprites sprites;
     Motion motion;
     VolumeMonitor volume;
+    AnimationHotkeys hotkeys;
+    AnimationHotkeys::Actions available{};
     View last{};
     void prefs(){
         wchar_t dir[MAX_PATH]{};
         if(SUCCEEDED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,dir))){
             config=wstring(dir)+L"\\TailCursor\\settings.ini";
+            hotkeys.load(config);
             sizeIndex=std::min(3u,GetPrivateProfileIntW(L"Pet",L"Size",1,config.c_str()));
             eco=GetPrivateProfileIntW(L"Pet",L"Eco",0,config.c_str())!=0;
             sound=GetPrivateProfileIntW(L"Pet",L"Sound",1,config.c_str())!=0;
@@ -83,19 +87,23 @@ class Companion {
             current=buf;
         }
     }
-    void save(){
-        if(testing||config.empty())return;
+    bool save(){
+        if(testing||config.empty())return false;
         CreateDirectoryW(config.substr(0,config.rfind(L'\\')).c_str(),nullptr);
         // The UTF-16 BOM keeps custom folder names lossless for GetPrivateProfileStringW.
         const wstring contents=L"\uFEFF[Pet]\r\nCharacter="+current+L"\r\nSize="+std::to_wstring(sizeIndex)
            +L"\r\nEco="+std::to_wstring(eco)+L"\r\nSound="+std::to_wstring(sound)
-           +L"\r\nVolume="+std::to_wstring(volumeOn)+L"\r\n";
-        HANDLE h=CreateFileW(config.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if(h!=INVALID_HANDLE_VALUE){
-            DWORD n;
-            WriteFile(h,contents.data(),static_cast<DWORD>(sizeof(wchar_t)*contents.size()),&n,nullptr);
-            CloseHandle(h);
-        }
+           +L"\r\nVolume="+std::to_wstring(volumeOn)+L"\r\n"+hotkeys.settings();
+        const auto temp=config+L".tmp";
+        HANDLE h=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(h==INVALID_HANDLE_VALUE)return false;
+        const auto bytes=static_cast<DWORD>(sizeof(wchar_t)*contents.size());
+        DWORD n=0;
+        bool written=WriteFile(h,contents.data(),bytes,&n,nullptr)&&n==bytes;
+        CloseHandle(h);
+        if(written&&MoveFileExW(temp.c_str(),config.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+        DeleteFileW(temp.c_str());
+        return false;
     }
     void scan(){
         packs.clear();
@@ -119,9 +127,14 @@ class Companion {
         if(current!=name)stopSound();
         pixels=px; current=name; sizeIndex=index;
         if(!rescale)motion.reset();
-        motion.setIdlePacks(sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side),sprites.has(Stare,Glance));
-        motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),sprites.has(Hear1,Hear4));
+        const auto previous=available;
+        available={sprites.has(Stare,Glance),sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side),
+                   sprites.has(Hear1,Hear4),sprites.has(0,pet::poseCount-1)};
+        motion.setIdlePacks(available[1],available[0]);
+        motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),available[2]);
         motion.setArms(sprites.has(Cheer1,Hold4));
+        motion.setExpanded(available[3]);
+        if(raw&&!testing&&!liveTest&&available!=previous)hotkeys.start(owner,available);
         dirty=true;
         return true;
     }
@@ -251,6 +264,7 @@ class Companion {
     bool run(bool on){
         if(!on){
             paused=true;timing.stop();
+            hotkeys.stop();
             stopSound();
             if(raw)listen(false);
             volume.stop();
@@ -259,6 +273,7 @@ class Companion {
         }else{
             if(!listen(true))return false;
             paused=false;
+            if(!liveTest&&!testing)hotkeys.start(owner,available);
             if(volumeOn)volume.start(owner,VOLUME);
             motion.reset();motion.action(timing.now(),Jump,465);
             hidden=true;dirty=true;
@@ -272,8 +287,19 @@ class Companion {
         if(id==OPEN){ShellExecuteW(nullptr,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return true;}
         if(id==PAUSE){if(!run(paused))error(L"暂时无法接收鼠标输入。");return true;}
         if(id==SHOW){react(true);return true;}
-        if(id==HEAR){motion.listen();wake();return true;}
-        if(id==LAUGH||id==GLANCE){motion.preview(id==LAUGH);wake();return true;}
+        if(id==SHORTCUTS){
+            inMenu=true;timing.stop();
+            ShowWindow(overlay,SW_HIDE);hidden=true;
+            const auto result=hotkeys.edit(instance,owner,available,paused);
+            if(result==-1)error(L"暂时无法打开快捷键设置。");
+            if(result==IDOK&&!save())error(L"快捷键已应用，但设置文件写入失败。重启后将恢复上次保存的设置。");
+            inMenu=false;wake();return true;
+        }
+        if(id>=ANIMATION&&id<ANIMATION+AnimationHotkeys::count){
+            const int i=int(id-ANIMATION);
+            if(!paused&&!inMenu&&available[i]){motion.perform(i);wake();}
+            return true;
+        }
         bool ok=true;
         if(id==ECO)eco=!eco;
         else if(id==SOUND){sound=!sound;if(sound)react(true);else stopSound();}
@@ -316,10 +342,10 @@ class Companion {
         AppendMenuW(m,volumeOn?MF_CHECKED:MF_STRING,ENABLE_VOL,L"调音量时回应");
         AppendMenuW(m,sound?MF_CHECKED:MF_STRING,SOUND,L"开启叫声");
         AppendMenuW(m,paused?MF_GRAYED:MF_STRING,SHOW,L"打个招呼");
-        if(sprites.has(Stare,Glance))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,GLANCE,L"惊鸿一瞥");
-        if(sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side))
-            AppendMenuW(m,paused?MF_GRAYED:MF_STRING,LAUGH,L"捧腹大笑");
-        if(sprites.has(Hear1,Hear4))AppendMenuW(m,paused?MF_GRAYED:MF_STRING,HEAR,L"听到了，听到了");
+        AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+        for(int i=0;i<AnimationHotkeys::count;++i)if(available[i])
+            AppendMenuW(m,paused?MF_GRAYED:MF_STRING,ANIMATION+i,hotkeys.menuLabel(i,paused).c_str());
+        AppendMenuW(m,MF_STRING,SHORTCUTS,L"动画快捷键…");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,QUIT,L"退出");
         POINT pt{};GetCursorPos(&pt);SetForegroundWindow(owner);
@@ -338,11 +364,17 @@ class Companion {
             self->tray=false;self->recoverTray();return 0;
         }
         switch(msg){
+        case WM_HOTKEY:{
+            const int i=self->hotkeys.action(w,l);
+            if(i>=0)self->command(ANIMATION+i);
+            return 0;
+        }
         case WM_INPUT:self->mouseEvent(l);break;
         case WM_TIMER:
             if(w==RETRY_TRAY&&!self->tray)self->recoverTray();
             return 0;
         case TRAY:
+            if(self->inMenu)return 0;
             if(l==WM_RBUTTONUP)self->menu();
             else if(l==WM_LBUTTONUP)self->command(PAUSE);
             return 0;
@@ -352,6 +384,7 @@ class Companion {
                 else self->react(true);
             }return 0;
         case WAKE:
+            if(self->inMenu)return 0;
             if(!self->tray&&!self->testing)self->recoverTray();
             if(self->paused)self->run(true);
             else self->react(false);
@@ -396,6 +429,7 @@ public:
     int liveCheck();
     ~Companion(){
         timing.stop();
+        hotkeys.stop();
         stopSound();
         if(raw)listen(false);
         volume.stop();
@@ -438,7 +472,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int){
     if(!testing){
         mutex=CreateMutexW(nullptr,FALSE,L"Local\\TailCursor.Nailoong.1");
         if(mutex&&GetLastError()==ERROR_ALREADY_EXISTS){
-            auto prior=FindWindowW(CLASSNAME,APP);
+            auto prior=FindWindowW(CLASSNAME,nullptr);
             if(!replace){
                 if(prior&&!live)PostMessageW(prior,WAKE,0,0);
                 CloseHandle(mutex);return live?18:0;

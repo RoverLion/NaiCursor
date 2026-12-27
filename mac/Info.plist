@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.roverlion.tailcursor</string>
-    <key>CFBundleDisplayName</key><string>尾巴鼠标伴侣</string>
-    <key>CFBundleName</key><string>TailCursor</string>
+    <key>CFBundleDisplayName</key><string>奶蛙小精灵（鼠标伴侣）</string>
+    <key>CFBundleName</key><string>奶蛙小精灵</string>
     <key>CFBundleExecutable</key><string>TailCursor</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>TailCursor.icns</string>

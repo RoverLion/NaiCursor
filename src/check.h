@@ -44,6 +44,7 @@ int Companion::check(){
     const auto style=GetWindowLongPtrW(overlay,GWL_EXSTYLE);
     const auto wanted=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_LAYERED|WS_EX_TOPMOST;
     bool pass=require((style&wanted)==wanted&&!IsWindowVisible(overlay),"click-through layered surface, hidden");
+    pass&=require(hotkeys.check(instance,owner),"hotkey controls, duplicate and registration conflicts, rollback");
     pass&=require(listen(true)&&listen(false),"register and release raw mouse");
     bool watching=volume.start(owner,VOLUME);
     fprintf(f,"Core Audio registered: %d\n",watching);
@@ -59,27 +60,28 @@ int Companion::check(){
     for(auto& name:packs){
         for(unsigned j=0;j<4;++j){
             ok&=select(name,j);
-            for(int i=0;i<=Hold4;++i){
+            for(int i=0;i<poseCount;++i){
                 ok&=sprites.paint(overlay,5,10,i,true,30*i);
-                ok&=sprites.paint(overlay,6,10,i,false,0,255,(i+Hold4)%(Hold4+1),120,30);
-                ok&=sprites.paint(overlay,6,10,i,true,0,255,(i+Hold4)%(Hold4+1),213,66);
+                ok&=sprites.paint(overlay,6,10,i,false,0,255,(i+poseCount-1)%poseCount,120,30);
+                ok&=sprites.paint(overlay,6,10,i,true,0,255,(i+poseCount-1)%poseCount,213,66);
                 ok&=sprites.paint(overlay,6,10,i,false);
                 ok&=sprites.paint(overlay,7,11,i,false);
             }
         }
     }
     pass&=require(ok,"all packs/sizes/poses + mirror, rotate, move");
-    if(select(L"Nailoong",1)&&sprites.has(Idle,Hold4)){
+    if(select(L"Nailoong",1)&&sprites.has(Idle,poseCount-1)){
         bool painted=true;
-        for(int from=Idle;from<=Hold4;++from){
-            for(int to=Idle;to<=Hold4;++to){
+        for(int from=Idle;from<poseCount;++from){
+            for(int to=Idle;to<poseCount;++to){
                 if(from==to)continue;
                 painted&=sprites.paint(overlay,10,10,from,false);
                 painted&=sprites.paint(overlay,10,10,to,false,0,255,from,128);
-                painted&=sprites.paint(overlay,10,10,(to+1)%(Hold4+1),true,2,255,to,1,0);
+                painted&=sprites.paint(overlay,10,10,(to+1)%poseCount,true,2,255,to,1,0);
             }
         }
-        pass&=require(painted,"3660 directed pose blends, each interrupted halfway");
+        fprintf(f,"%d directed transitions\n",poseCount*(poseCount-1));
+        pass&=require(painted,"all pose blends, each interrupted halfway");
     }
     const auto baseline=count();
     for(size_t j=0;j<40;++j)ok&=select(packs[j%packs.size()],1);
@@ -231,6 +233,76 @@ int Companion::check(){
         a=b;
     }
     pass&=require(turnOk&&a.turn==255,"turn starts on displayed frame, settles");
+    m.setExpanded(true);m.setIdlePacks(true,true);m.setExtras(true,true,true);
+    for(int interval:{7,16,33}){
+        m.reset();frame(0);m.click(10,true,true,400,410);
+        int pushMask=0;
+        for(int t=10;t<=1410;t+=interval){
+            a=frame(t,400+t/3);
+            if(a.pose>=Push1&&a.pose<=Push4)pushMask|=1<<(a.pose-Push1);
+            if(a.pose>=Drive1&&a.pose<=Drive4)pushMask|=16<<(a.pose-Drive1);
+        }
+        for(int t=1420;t<=2050;t+=interval)a=frame(t,870);
+        const bool parked=!a.delay&&a.mix==255;
+        b=frame(2060,871);
+        m.click(2070,true,false,871,410);
+        bool releaseOK=frame(2070,871).pose==Grab;
+        releaseOK&=frame(2150,871).pose==Strike2&&frame(2210,871).pose==Strike1;
+        pass&=require(pushMask==255&&parked&&b.pose==a.pose&&releaseOK&&frame(2330,871).pose==Idle,
+            "8 load-bearing steps, pause/resume and release");
+        m.reset();frame(0);
+        int walkMask=0;
+        for(int t=10;t<=1410;t+=interval){
+            a=frame(t,400+t/3);
+            if(a.pose>=Step1&&a.pose<=Step4)walkMask|=1<<(a.pose-Step1);
+            if(a.pose>=Stride1&&a.pose<=Stride4)walkMask|=16<<(a.pose-Stride1);
+        }
+        pass&=require(walkMask==255,"8 walking steps");
+    }
+    m.reset();frame(0);m.click(10,false,true,400,410);
+    bool guard=frame(10).pose==Guard1&&frame(70).pose==Guard2&&frame(125).pose==Guard3;
+    guard&=frame(220).pose==Guard&&frame(565).pose==Guard3&&frame(650).pose==Guard1;
+    pass&=require(guard&&frame(730).pose==Idle,"four-key right click, reverse on release");
+    m.reset();frame(0);m.click(10,true,true,400,410);
+    bool floor=true;
+    for(int t=10;t<=320;t+=10){
+        a=frame(t);floor&=a.y==floorY;
+        if(t==110)floor&=a.pose==Tap;
+    }
+    pass&=require(floor,"expanded punch stays grounded");
+    m.reset();frame(0);m.perform(0);frame(20);a=frame(530,402);
+    pass&=require(a.pose==Glance,"shortcut tolerates tiny pointer jitter");
+    m.perform(1);int roars=0;bool crown=false;
+    for(int t=550;t<=5700;t+=10){
+        a=frame(t,402);
+        if(a.pose>=Roar1&&a.pose<=Roll4)roars|=1<<(a.pose-Roar1);
+        crown|=a.pose==Crown;
+    }
+    pass&=require(roars==255&&crown&&a.pose==Sit,"full laugh, double over, clutch head and roll");
+    m.perform(2);int sways=0;
+    for(int t=5720;t<=8700;t+=10){
+        a=frame(t,402);
+        if(a.pose>=Sway1&&a.pose<=Sway6)sways|=1<<(a.pose-Sway1);
+    }
+    pass&=require(sways==63,"six shoulder and hip poses");
+    for(int mode=0;mode<3;mode++){
+        m.reset();frame(0);
+        if(!mode)m.perform(3);
+        int mask=0;
+        for(int t=10;t<=2340;t+=10){
+            const int delta=t<480?int(std::lround(85*std::sin(t*3.141592653589793/80.))):0;
+            a=frame(t,400+(mode==1?delta:0),410+(mode==2?delta:0));
+            if(a.pose>=Finger1&&a.pose<=Finger8)mask|=1<<(a.pose-Finger1);
+        }
+        pass&=require(mask==255&&a.pose==Idle,"manual or horizontal/vertical shake, recoil and return");
+    }
+    m.reset();frame(0);bool noFalse=true;
+    for(int i=1;i<=60;i++){
+        if(i==31)m.click(i*65,true,true,400,410);
+        a=frame(i*65,400+(i%2)*(i<=30?10:85));
+        noFalse&=a.pose<Finger1||a.pose>Finger8;
+    }
+    pass&=require(noFalse,"jitter and dragging never trigger shake");
     memory();
     // Exercise the production wait + paint path. Never synthesize system input.
     screen({400,260});

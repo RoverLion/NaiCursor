@@ -1,9 +1,11 @@
+#pragma code_page(65001)
 #include <windows.h>
+#include "hotkey_ids.h"
 1 ICON "src\\pet.ico"
 1 RT_MANIFEST "src\\app.manifest"
 1 VERSIONINFO
- FILEVERSION 1,2,0,0
- PRODUCTVERSION 1,2,0,0
+ FILEVERSION 1,3,0,0
+ PRODUCTVERSION 1,3,0,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 1
@@ -12,16 +14,45 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "TailCursor - Mouse companion\0"
+   VALUE "FileDescription", "奶蛙小精灵（鼠标伴侣）\0"
    VALUE "InternalName", "TailCursor\0"
    VALUE "OriginalFilename", "TailCursor.exe\0"
-   VALUE "ProductName", "TailCursor\0"
-   VALUE "FileVersion", "1.2.0\0"
-   VALUE "ProductVersion", "1.2.0\0"
+   VALUE "ProductName", "奶蛙小精灵（鼠标伴侣）\0"
+   VALUE "FileVersion", "1.3.0\0"
+   VALUE "ProductVersion", "1.3.0\0"
   END
  END
  BLOCK "VarFileInfo"
  BEGIN
   VALUE "Translation", 0x409, 1200
  END
+END
+
+IDD_SHORTCUTS DIALOGEX 0,0,264,202
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "奶蛙小精灵（鼠标伴侣）"
+FONT 9, "Microsoft YaHei UI", 400, 0, 1
+BEGIN
+    ICON            1, -1, 13, 11, 22, 22
+    LTEXT           "动画快捷键", IDC_ACTION_TITLE, 42, 9, 208, 13
+    LTEXT           "选中输入框，按下包含 Ctrl 或 Alt 的组合键。", -1, 42, 24, 211, 12
+    CONTROL         "", -1, "Static", SS_ETCHEDHORZ, 12, 42, 240, 1
+    LTEXT           "惊鸿一瞥", -1, 14, 56, 74, 11
+    CONTROL         "", IDC_HOTKEY_FIRST, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 91, 52, 115, 16
+    PUSHBUTTON      "清除", IDC_CLEAR_FIRST, 211, 51, 41, 17
+    LTEXT           "捧腹大笑", -1, 14, 78, 74, 11
+    CONTROL         "", IDC_HOTKEY_FIRST+1, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 91, 74, 115, 16
+    PUSHBUTTON      "清除", IDC_CLEAR_FIRST+1, 211, 73, 41, 17
+    LTEXT           "听到了，听到了", -1, 14, 100, 74, 11
+    CONTROL         "", IDC_HOTKEY_FIRST+2, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 91, 96, 115, 16
+    PUSHBUTTON      "清除", IDC_CLEAR_FIRST+2, 211, 95, 41, 17
+    LTEXT           "竖中指", -1, 14, 122, 74, 11
+    CONTROL         "", IDC_HOTKEY_FIRST+3, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 91, 118, 115, 16
+    PUSHBUTTON      "清除", IDC_CLEAR_FIRST+3, 211, 117, 41, 17
+    LTEXT           "", IDC_STATUS, 14, 143, 238, 22, SS_NOPREFIX
+    CONTROL         "", -1, "Static", SS_ETCHEDHORZ, 12, 165, 240, 1
+    PUSHBUTTON      "还原默认", IDC_RESTORE, 12, 175, 58, 17
+    PUSHBUTTON      "取消", IDCANCEL, 145, 175, 51, 17
+    DEFPUSHBUTTON   "保存", IDOK, 201, 175, 51, 17
 END

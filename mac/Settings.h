@@ -27,7 +27,7 @@
     NSWindowStyleMask style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable;
     _panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,400,318) styleMask:style
         backing:NSBackingStoreBuffered defer:NO];
-    _panel.title=@"尾巴鼠标伴侣 · 快捷键";
+    _panel.title=@"奶蛙小精灵（鼠标伴侣） · 快捷键";
     _panel.releasedWhenClosed=NO;
     _panel.hidesOnDeactivate=NO;
     _panel.acceptsMouseMovedEvents=YES;

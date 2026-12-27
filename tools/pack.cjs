@@ -89,6 +89,6 @@ async function pack(id){
 (async()=>{
   for (const id of [...roles,'Idle','Moves','Rest','Acting','Arms']) await pack(id);
   const dir='dist/Characters/Nailoong/';
-  if(process.argv[2])await sharp(process.argv[2]).trim({threshold:12}).resize(138,138,{fit:'contain',background:'#00000000'}).extend({top:3,bottom:3,left:3,right:3,background:'#00000000'}).png({compressionLevel:9}).toFile(dir+'right.png');
+  await require('./expand.cjs')();
   await gaze(dir);
 })().catch(e=>{console.error(e);process.exit(1)});

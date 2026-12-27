@@ -4,21 +4,23 @@ using namespace pet;
 
 // Use the app's Motion logic for both input gestures and idle previews.
 enum Scene { Follow, Clicks, Drag, Up, RepeatUp, Down, RepeatDown, Right,
-             Volume, Rest, Nap, Wake, Look, BellyLaugh, Hear };
+             Volume, Shake, Rest, Nap, Wake, Look, BellyLaugh, Hear,
+             TakeHold, Steady, Reverse, Resume, LetGo };
 int main(){
     Motion m;
     m.setArms(true);
+    m.setExpanded(true);
     m.setExtras(true,true,false);
     Ms t=1000;
-    int startX=375;
+    int startX=360;
     auto show=[&](Scene scene,int count,int endX,int arc=0){
         if(scene==Look){
             m.setExtras(true,true,true);
             m.setIdlePacks(true,true);
-            m.preview(false);
+            m.perform(0);
         }
-        if(scene==BellyLaugh)m.preview(true);
-        if(scene==Hear)m.listen();
+        if(scene==BellyLaugh)m.perform(1);
+        if(scene==Hear)m.perform(2);
         const bool repeated=scene==RepeatUp||scene==RepeatDown;
         const int wheel=(scene==Up||scene==RepeatUp)?120:
                          (scene==Down||scene==RepeatDown)?-120:0;
@@ -29,6 +31,10 @@ int main(){
             double s=(3-2*u)*u*u;
             int x=startX+int(std::lround((endX-startX)*s));
             int y=88-int(std::lround(4*arc*s*(1-s)));
+            // Three 160 ms round trips. Drive the same reversal detector as
+            // the desktop pet, then leave the pointer still for the reaction.
+            if(scene==Shake && i<24)
+                x+=int(std::lround(90*std::sin(i*3.141592653589793/4.)));
             if(pulse>=0)++pulse;
             if(scene==Clicks && i<33 && i%11==0){
                 m.click(t,true,true,x,y);
@@ -37,6 +43,8 @@ int main(){
             if(scene==Clicks && i<33 && i%11==3)m.click(t,true,false,x,y);
             if(scene==Drag && i==0){m.click(t,true,true,x,y);pulse=0;}
             if(scene==Drag && i==count-9)m.click(t,true,false,x,y);
+            if(scene==TakeHold&&i==5){m.click(t,true,true,x,y);pulse=0;}
+            if(scene==LetGo&&i==0)m.click(t,true,false,x,y);
             if(scene==Right && i==0){m.click(t,false,true,x,y);pulse=0;}
             if(scene==Right && i==count-10)m.click(t,false,false,x,y);
             if(scene==Volume && (i==0||i==7||i==14))m.action(t,Call,525);
@@ -47,11 +55,11 @@ int main(){
             auto a=m.frame(t,x,y,88,{0,0,560,190},false);
             printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
                    x,y,a.x,a.y,a.pose,int(a.mirror),a.angle,int(a.alpha),
-                   int(scene),int(scene>=Rest),pulse,wheel,int(repeated),a.prev,int(a.mix),int(a.turn));
+                   int(scene),scene>=TakeHold?2:int(scene>=Rest),pulse,wheel,int(repeated),a.prev,int(a.mix),int(a.turn));
         }
         startX=endX;
     };
-    show(Clicks,36,375);
+    show(Clicks,36,360);
     show(Drag,49,236,-11);
     show(Up,33,236);
     show(RepeatUp,56,236);
@@ -59,11 +67,13 @@ int main(){
     show(RepeatDown,56,162);
     show(Right,40,162);
     show(Volume,70,162);
-    show(Follow,44,375,18);
+    show(Follow,44,360,18);
+    show(Shake,116,360);
 
     // Skip only the long inactive gaps. Both transitions start exactly at
     // their deadline, independent of the number of frames spent sitting.
     m.reset();
+    m.setExpanded(true);
     m.setExtras(true,true,false);
     startX=325;
     const Ms stopped=t;
@@ -75,5 +85,11 @@ int main(){
     show(Wake,34,325,20);
     show(Look,94,325);
     show(BellyLaugh,255,325);
-    show(Hear,135,325);
+    show(Hear,138,325);
+    m.reset();startX=280;
+    show(TakeHold,50,430);
+    show(Steady,17,430);
+    show(Reverse,80,130);
+    show(Resume,50,280);
+    show(LetGo,30,280);
 }
