@@ -59,15 +59,28 @@ int Companion::check(){
     for(auto& name:packs){
         for(unsigned j=0;j<4;++j){
             ok&=select(name,j);
-            for(int i=0;i<32;++i){
+            for(int i=0;i<=Hold4;++i){
                 ok&=sprites.paint(overlay,5,10,i,true,30*i);
-                ok&=sprites.paint(overlay,6,10,i,false,0,255,(i+31)%32,120);
+                ok&=sprites.paint(overlay,6,10,i,false,0,255,(i+Hold4)%(Hold4+1),120,30);
+                ok&=sprites.paint(overlay,6,10,i,true,0,255,(i+Hold4)%(Hold4+1),213,66);
                 ok&=sprites.paint(overlay,6,10,i,false);
                 ok&=sprites.paint(overlay,7,11,i,false);
             }
         }
     }
     pass&=require(ok,"all packs/sizes/poses + mirror, rotate, move");
+    if(select(L"Nailoong",1)&&sprites.has(Idle,Hold4)){
+        bool painted=true;
+        for(int from=Idle;from<=Hold4;++from){
+            for(int to=Idle;to<=Hold4;++to){
+                if(from==to)continue;
+                painted&=sprites.paint(overlay,10,10,from,false);
+                painted&=sprites.paint(overlay,10,10,to,false,0,255,from,128);
+                painted&=sprites.paint(overlay,10,10,(to+1)%(Hold4+1),true,2,255,to,1,0);
+            }
+        }
+        pass&=require(painted,"3660 directed pose blends, each interrupted halfway");
+    }
     const auto baseline=count();
     for(size_t j=0;j<40;++j)ok&=select(packs[j%packs.size()],1);
     pass&=require(ok&&count()<=baseline+1,"40 character changes without GDI growth");
@@ -85,7 +98,7 @@ int Companion::check(){
     m.wheel(2200,-120);
     pass&=require(frame(2410,450).pose==Slide,"downward slide");
     m.click(2640,false,true,450,410);
-    pass&=require(frame(2690,450).pose==Crouch&&frame(2820,450).pose==Jump,"right click winds up then jumps");
+    pass&=require(frame(2690,450).pose==Crouch&&frame(2820,450).pose==Jump,"legacy pack fallback jump");
     m.action(3200,Call,500);
     pass&=require(frame(3300,450).pose==Call,"audio reaction");
     for(Ms t=3400;t<4400;t+=32)frame(t,450);
@@ -121,22 +134,25 @@ int Companion::check(){
     pass&=require(seen==15&&a.pose==Push1&&a.delay==0,"four push phases, no redraw when held still");
     m.click(1360,true,false,850,410);
     pass&=require(frame(1360,850).pose==Grab&&frame(1600,850).pose==Idle,"push relaxes after release");
-    m.setIdlePacks(true,true);m.seed(257);
-    int laughCount=0,standCount=0,sitCount=0;
+    m.setIdlePacks(true,true);m.setExtras(true,true,true);m.setArms(true);m.seed(257);
+    int laughCount=0,standCount=0,sitCount=0,hearCount=0;
     for(int i=0;i<1000;++i){
         m.reset();frame(0);a=frame(3000);
         if(a.pose==Grin)++laughCount;
-        if(a.pose==Stare)++standCount;
-        if(a.pose==Sit)++sitCount;
+        if(a.pose==Hold1)++standCount;
+        if(a.pose==Sit1)++sitCount;
+        if(a.pose==Hear1)++hearCount;
     }
-    fprintf(f,"1000 stops: laugh=%d, stand=%d, sit=%d\n",laughCount,standCount,sitCount);
-    pass&=require(laughCount>60&&laughCount<140&&standCount+sitCount+laughCount==1000,"idle choices");
+    fprintf(f,"1000 stops: laugh=%d, stand=%d, sit=%d, hear=%d\n",laughCount,standCount,sitCount,hearCount);
+    pass&=require(laughCount>60&&laughCount<140&&standCount+sitCount+laughCount+hearCount==1000&&
+        standCount>240&&hearCount>145&&sitCount>325,"idle choices");
     m.reset();frame(0);m.preview(false);
     const auto still=frame(10);
-    bool fixed=true;
+    bool fixed=still.pose==Hold1;
     for(int i=20;i<=1650;i+=10){
         a=frame(i);
         fixed&=a.x==still.x&&a.y==still.y&&a.angle==0&&a.mirror==still.mirror;
+        if(i==230)fixed&=a.pose==Hold4;
         if(i==550)fixed&=a.pose==Glance;
     }
     pass&=require(fixed&&a.pose==Stare,"eye-only glance, fixed head and body");
@@ -147,6 +163,74 @@ int Companion::check(){
     }
     b=frame(4028,420);
     pass&=require(laughs==255&&b.pose<=Step4&&b.mix<255,"standing laugh, movement interrupts smoothly");
+    m.reset();frame(0);m.preview(true);int comic=0;
+    for(Ms t=10;t<=5210;t+=10){
+        a=frame(t);
+        if(a.pose>=Slap&&a.pose<=Side)comic|=1<<(a.pose-Slap);
+    }
+    pass&=require(comic==255&&a.pose==Sit&&a.mix==255,"laugh covers head, folds, rolls and sits");
+    m.reset();frame(0);m.listen();int hears=0;
+    for(Ms t=10;t<=3160;t+=10){
+        a=frame(t);
+        if(a.pose>=Hear1&&a.pose<=Hear4)hears|=1<<(a.pose-Hear1);
+    }
+    pass&=require(hears==15&&a.pose==Sit,"shoulder gestures settle into sitting");
+    m.reset();const int floorY=frame(0).y;
+    m.click(20,true,true,400,410);bool planted=true;
+    for(Ms t=20;t<=360;t+=10){
+        if(t==70)m.click(t,true,false,400,410);
+        a=frame(t);planted&=a.y==floorY;
+        if(t==150)planted&=a.pose==Tap&&a.mix==255;
+    }
+    m.click(370,false,true,400,410);frame(370);a=frame(490);
+    pass&=require(planted&&a.y==floorY&&a.pose==Guard&&a.mix==255,"tap and right stance keep the same ground");
+    m.reset();frame(0);int cheers=0;bool sustained=true;
+    for(Ms t=10;t<=1030;t+=10){
+        if(t==10||t==150||t==320||t==710)m.action(t,Call,525);
+        a=frame(t);
+        if(a.pose>=Cheer1&&a.pose<=Cheer4)cheers|=1<<(a.pose-Cheer1);
+        if(t>=230&&t<590)sustained&=a.pose==Call;
+        if(t==710)sustained&=a.pose>=Cheer3;
+        if(t==940)sustained&=a.pose==Call;
+    }
+    m.click(1040,true,true,400,410);b=frame(1040);
+    pass&=require(sustained&&cheers==15&&b.prev==a.pose&&b.mix==1&&b.pose==Tap,
+        "volume hold, reverse release, click mid-gesture");
+    m.reset();frame(0);m.click(10,true,true,400,410);frame(20,418);
+    m.action(30,Call,525);
+    bool mixer=true;
+    for(Ms t=30;t<=680;t+=10){
+        if(t==260)m.click(t,true,false,418,410);
+        if(t==300||t==450)m.wheel(t,-120);
+        if(t==320||t==470)m.action(t,Call,525);
+        a=frame(t,418);
+        if(t>=250)mixer&=a.pose==Call;
+    }
+    m.wheel(690,120);frame(690,418);a=frame(740,418);
+    pass&=require(mixer&&a.pose==Crouch,"volume slider and mixer wheel do not restart arms, plain wheel still works");
+    m.setIdlePacks(false,false);m.setExtras(true,true,false);
+    m.reset();frame(0);bool track=true;
+    const int rest[]={Idle,Sit1,Sit2,Sit3,Sit4,Sit,Lie1,Lie2,Lie3,Lie4,pet::Sleep};
+    for(int i=1;i<=10;++i){
+        a=frame(i<=5?3000+150*(i-1):12000+200*(i-6));
+        track&=a.pose==rest[i]&&a.prev==rest[i-1]&&a.mix==1;
+    }
+    for(Ms t=12810;t<=13300;t+=10)a=frame(t);
+    track&=a.delay==0&&a.mix==255;
+    for(int i=9;i>=0;--i)track&=frame(13400+43*(9-i),410-i).pose==rest[i];
+    for(Ms t=13830;t<14400;t+=10)a=frame(t,415);
+    pass&=require(track&&a.pose==Idle&&a.delay>1,"sit, lie, sleep without polling, wake in reverse");
+    m.reset();frame(0);frame(12200);a=frame(12230,420);
+    m.wheel(12240,120);b=frame(12240,420);
+    pass&=require(a.pose==Lie1&&b.prev==Lie1&&b.mix==1&&frame(12450,420).pose==Launch,
+        "wake halfway through lying down, wheel during recovery");
+    m.reset();a=frame(0);bool turnOk=false;
+    for(int i=1;i<=28;++i){
+        b=frame(i*10,400-std::min(i,12)*6);
+        if(a.mirror!=b.mirror)turnOk=b.turn==0&&b.delay==View::Animate;
+        a=b;
+    }
+    pass&=require(turnOk&&a.turn==255,"turn starts on displayed frame, settles");
     memory();
     // Exercise the production wait + paint path. Never synthesize system input.
     screen({400,260});

@@ -2,13 +2,15 @@ const sharp=require('sharp'), fs=require('node:fs');
 const w=560,h=232,side=88,frameMs=20;
 const rgba={width:w,height:h,channels:4};
 const sprite={width:side,height:side,channels:4};
-const names=['idle','walk1','walk2','walk3','walk4','tap','grab','call','sit','sleep',
-             'dizzy','jump','crouch','launch','slide','land',
-             'push1','push2','push3','push4',...Array.from({length:8},(_,i)=>'laugh'+(i+1)),
-             'look1','look2','look3','look4'];
+const series=(prefix,n)=>Array.from({length:n},(_,i)=>prefix+(i+1));
+const names=['idle',...series('walk',4),'tap','grab','call','sit','sleep',
+             'dizzy','jump','crouch','launch','slide','land',...series('push',4),
+             ...series('laugh',8),...series('look',4),'right',...series('sit',4),
+             ...series('lie',4),...series('hear',4),...series('comic',8),
+             ...series('cheer',4),...series('hold',4)];
 const labels=['跟随鼠标','连续点击','拖动 · 蹬地向前推','向上滚动 · 跃起','连续上滚 · 空中停留',
-              '向下滚动 · 坐滑','连续下滚 · 持续滑行','右键跳跃','调节音量','坐下休息',
-              '进入梦乡','唤醒','切换角色','站着发呆 · 惊鸿一瞥','待机彩蛋 · 捧腹大笑'];
+              '向下滚动 · 坐滑','连续下滚 · 持续滑行','右键 · 起手式','连续调节音量','坐下休息',
+              '进入梦乡','唤醒','站着发呆 · 惊鸿一瞥','待机彩蛋 · 捧腹大笑','听到了，听到了'];
 const trace=fs.readFileSync('build/trace.txt','utf8').trim().split(/\r?\n/).map(row=>row.trim().split(/\s+/).map(Number));
 const svg=(width,height,s)=>Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'">'+s+'</svg>');
 const background=svg(w,h,'<defs><radialGradient id="bg" cx=".5" cy=".48" r=".65"><stop stop-color="#354458"/><stop offset="1" stop-color="#202836"/></radialGradient><pattern id="p" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r=".8" fill="#566070" opacity=".55"/></pattern></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="100%" fill="url(#p)"/>');
@@ -26,8 +28,19 @@ function blend(from,to,mix){
     }
     return out;
 }
-async function loadFrames(folder){
-    const root='dist/Characters/'+folder+'/';
+// Sharp crops each rotated sprite to a different size. Align both snapshots
+// around their center before crossfading, just like the fixed desktop DIB.
+const turnSize=Math.ceil(Math.SQRT2*side)+3;
+function padTurn({input,raw:{width,height}}){
+    if(width===turnSize&&height===turnSize)return input;
+    const out=Buffer.alloc(turnSize*turnSize*4);
+    const x=(turnSize>>1)-(width>>1),y=(turnSize>>1)-(height>>1);
+    for(let row=0;row<height;row++)
+        input.copy(out,((row+y)*turnSize+x)*4,row*width*4,(row+1)*width*4);
+    return out;
+}
+async function loadFrames(){
+    const root='dist/Characters/Nailoong/';
     const frames=[];
     for(const name of names){
         const path=root+name+'.png';
@@ -44,29 +57,58 @@ function scrollCue(dir,repeated,pulse){
     const transform=(dir>0?'translate(0 0)':'translate(0 32) scale(1 -1)')+' translate(0 '+(3-6*delta)+')';
     return svg(24,32,'<g transform="'+transform+'" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="'+opacity+'"><path d="'+path+'" stroke="#162135" stroke-width="4.6"/><path d="'+path+'" stroke="white" stroke-width="2.4"/></g>');
 }
-async function demo(){
-    const sets=await Promise.all(['Nailoong','Penguin'].map(loadFrames));
-    const cache=new Map(),titles=[];
-    const bg=await sharp(background).ensureAlpha().raw().toBuffer();
-    const bytes=w*h*4,pictures=Buffer.allocUnsafe(bytes*trace.length);
-    for(const label of labels){
-        const text={text:'<span foreground="#EAF1FA">'+label+'</span>',font:'Microsoft YaHei Bold 15',fontfile:'C:/Windows/Fonts/msyhbd.ttc',rgba:true};
-        titles.push(await sharp({text}).png().toBuffer({resolveWithObject:true}));
+// A still frame held for 600ms only needs one buffer and a longer GIF delay.
+// Keep the original-to-compacted index map for the review sheet.
+function clip(index,file,samples){
+    const rows=trace.filter(row=>row[9]===index);
+    const frames=[],delays=[],indices=[];
+    let last;
+    for(const row of rows){
+        if(row[14]===255)row[13]=row[4];
+        row[10]=Math.min(11,row[10]);
+        const key=row.join(',');
+        if(key!==last){frames.push(row);delays.push(0);last=key;}
+        indices.push(frames.length-1);
+        delays[frames.length-1]+=frameMs;
     }
-    for(const [i,row] of trace.entries()){
-        const [mx,my,x,y,p,flip,angle,alpha,title,who,pulse,dir,repeated,prev,mix]=row;
-        const key=[who,p,flip,angle,alpha,mix===255?p:prev,mix].join('-');
-        if(!cache.has(key)){
-            const poses=sets[who];
-            const pixels=mix===255?poses[p]:blend(poses[prev],poses[p],mix);
+    return {file,frames,delays,samples:samples.map(([tag,offset])=>{
+        const i=rows.findIndex(row=>row[8]===tag)+offset;
+        if(rows[i]?.[8]!==tag)throw new Error('Invalid review frame for '+labels[tag]);
+        return indices[i];
+    })};
+}
+const bytes=w*h*4;
+async function render({file,frames,delays,samples},pictures,poses,bg,titles,panels){
+    const cache=new Map();
+    let last,interrupted,turnSource;
+    for(const [i,row] of frames.entries()){
+        const [mx,my,x,y,p,flip,angle,alpha,title,,pulse,dir,repeated,prev,mix,turn=255]=row;
+        if(!last||p!==last.p||prev!==last.prev||mix<last.mix){
+            interrupted=last&&last.mix!==255&&prev===last.p?last.pixels:null;
+        }
+        const pixels=mix===255?poses[p]:blend(interrupted||poses[prev],poses[p],mix);
+        const key=[p,flip,angle].join('-');
+        let shown=mix===255?cache.get(key):null;
+        if(!shown){
             let src=sharp(pixels,{raw:sprite});
             if(flip)src=src.flop();
             if(angle)src=src.rotate(angle,{background:'#00000000'});
             const {data,info}=await src.raw().toBuffer({resolveWithObject:true});
-            if(alpha<255)for(let j=3;j<data.length;j+=4)data[j]=Math.round(data[j]*alpha/255);
-            cache.set(key,{input:data,raw:{width:info.width,height:info.height,channels:4}});
+            shown={input:data,raw:{width:info.width,height:info.height,channels:4}};
+            if(mix===255)cache.set(key,shown);
         }
-        const pet=cache.get(key),text=titles[title];
+        if(turn===255)turnSource=null;
+        else if(last&&last.flip!==flip)turnSource=padTurn(last.shown);
+        if(turnSource){
+            shown={input:blend(turnSource,padTurn(shown),turn),
+                   raw:{width:turnSize,height:turnSize,channels:4}};
+        }
+        last={p,prev,mix,pixels,flip,shown};
+        const pet={...shown},text=titles[title];
+        if(alpha<255){
+            pet.input=Buffer.from(shown.input);
+            for(let j=3;j<pet.input.length;j+=4)pet.input[j]=Math.round(pet.input[j]*alpha/255);
+        }
         const layers=[{...pet,left:x-(pet.raw.width>>1),top:y-(pet.raw.height>>1)}];
         if(dir){
             // Put the cue on the unoccupied side of the pointer.
@@ -81,17 +123,33 @@ async function demo(){
         const pic=await sharp(bg,{raw:rgba}).composite(layers).raw().toBuffer();
         pic.copy(pictures,bytes*i);
     }
-    const spec={raw:{...rgba,height:h*trace.length,pageHeight:h}};
-    await sharp(pictures,spec).gif({loop:0,delay:Array(trace.length).fill(frameMs),colours:192,dither:0.35,effort:6}).toFile('Preview.gif');
-    const meta=await sharp('Preview.gif',{animated:true}).metadata();
+    const spec={raw:{...rgba,height:h*frames.length,pageHeight:h}};
+    await sharp(pictures.subarray(0,bytes*frames.length),spec)
+        .gif({loop:0,delay:delays,colours:192,dither:0.35,effort:6}).toFile(file);
+    const meta=await sharp(file,{animated:true}).metadata();
     const duration=meta.delay.reduce((a,b)=>a+b,0);
-    if(duration!==trace.length*frameMs)throw new Error('Unexpected GIF duration: '+duration);
-    console.log(meta.pages,duration);
-    const scenes=[[2,18],[2,32],[3,11],[5,12],[9,18],[13,41],[14,19],[14,28]];
-    const panels=scenes.map(([tag,offset],j)=>{
-        const i=trace.findIndex(row=>row[8]===tag)+offset;
-        return {input:pictures.subarray(i*bytes,(i+1)*bytes),raw:rgba,top:(j>>1)*h,left:(j%2)*w};
-    });
-    await sharp({create:{width:w*2,height:h*4,channels:4,background:'#212633'}}).composite(panels).png().toFile('build/review.png');
+    if(duration!==delays.reduce((a,b)=>a+b,0))throw new Error('Unexpected GIF duration: '+duration);
+    console.log(file,meta.pages,duration);
+    for(const i of samples){
+        const j=panels.length;
+        const input=Buffer.from(pictures.subarray(i*bytes,(i+1)*bytes));
+        panels.push({input,raw:rgba,top:Math.floor(j/3)*h,left:(j%3)*w});
+    }
+}
+async function demo(){
+    const poses=await loadFrames(),titles=[],panels=[];
+    const bg=await sharp(background).ensureAlpha().raw().toBuffer();
+    for(const label of labels){
+        const text={text:'<span foreground="#EAF1FA">'+label+'</span>',font:'Microsoft YaHei Bold 15',fontfile:'C:/Windows/Fonts/msyhbd.ttc',rgba:true};
+        titles.push(await sharp({text}).png().toBuffer({resolveWithObject:true}));
+    }
+    const clips=[
+        clip(0,'Preview.gif',[[0,15],[1,5],[2,20],[3,11],[4,27],[5,12],[6,27],[7,15],[8,20]]),
+        clip(1,'Idle.gif',[[9,18],[10,31],[11,12],[12,41],[13,36],[13,96],[13,173],[14,29],[14,75]])
+    ];
+    const pictures=Buffer.allocUnsafe(bytes*Math.max(...clips.map(c=>c.frames.length)));
+    for(const c of clips)await render(c,pictures,poses,bg,titles,panels);
+    await sharp({create:{width:w*3,height:h*Math.ceil(panels.length/3),channels:4,background:'#212633'}})
+        .composite(panels).png().toFile('build/review.png');
 }
 demo().catch(err=>{console.error(err);process.exitCode=1;});
