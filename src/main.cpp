@@ -133,7 +133,7 @@ class Companion {
         motion.setIdlePacks(available[1],available[0]);
         motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),available[2]);
         motion.setArms(sprites.has(Cheer1,Hold4));
-        motion.setExpanded(available[3],sprites.has(Return1,Bob6));
+        motion.setExpanded(available[3],sprites.has(Return1,Bob6),sprites.has(Lower1,Doze4));
         if(raw&&!testing&&!liveTest&&available!=previous)hotkeys.start(owner,available);
         dirty=true;
         return true;

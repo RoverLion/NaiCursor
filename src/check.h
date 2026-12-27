@@ -324,7 +324,48 @@ int Companion::check(){
     }
     pass&=require(edgeStable,"repeated edge crossings preserve hand and opacity");
     m.reset();frame(0);m.perform(1);frame(10);frame(5030);a=frame(5040,436);
-    pass&=require(a.pose==Sit4&&a.prev==SitUp2&&a.mix==1,"movement during sit-up resumes from the hips");
+    pass&=require(a.pose==Lower4&&a.prev==SitUp2&&a.mix==1,"movement during sit-up resumes from the hips");
+    m.reset();frame(0);m.perform(1);frame(10);frame(5720,402);a=frame(5760,402);
+    pass&=require(a.pose==Sit&&frame(5800,402).pose==Sit,"small jitter does not insert a walk after laughing");
+    m.setIdlePacks(false,false);m.setExtras(true,true,false);
+    const int descent[]={Idle,Sit1,Sit2,Lower1,Lower2,Lower3,Lower4,Sit,
+                         Reach1,Reach2,Reach3,Reach4,Doze1,Doze2,Doze3,Doze4,pet::Sleep};
+    bool smoothRest=true;
+    for(int interval:{7,16,33}){
+        m.reset();const auto ground=frame(0).y;
+        int stage=0,opacity=255;
+        for(int start:{3000,12000}){
+            for(int t=start;t<=start+1400;t+=interval){
+                a=frame(t);
+                if(stage<16&&a.pose==descent[stage+1])++stage;
+                smoothRest&=a.pose==descent[stage]&&a.y==ground;
+                if(t<start+(start==3000?796:1120))
+                    smoothRest&=a.delay==View::Animate;
+                smoothRest&=a.alpha<=opacity&&opacity-a.alpha<=10;
+                opacity=a.alpha;
+            }
+            smoothRest&=a.mix==255&&(start==3000?(stage==7&&a.delay>1):(stage==16&&!a.delay&&opacity==190));
+        }
+        int visibleSteps=0;
+        for(int t=13500;t<14000;t+=interval){
+            a=frame(t,440);
+            if(a.pose!=Idle&&a.mix>30)++visibleSteps;
+        }
+        smoothRest&=visibleSteps>=10&&a.pose==Idle&&a.mix==255;
+        for(int stop:{3420,3700,12200,12650,13000,13400}){
+            m.reset();frame(0);
+            for(int t=3000;t<=stop;t+=interval)a=frame(t);
+            b=frame(stop+1,410);
+            smoothRest&=b.prev==a.pose&&b.mix==1;
+            m.wheel(stop+10,120);
+            const auto next=frame(stop+175,410);
+            smoothRest&=next.pose==Crouch||next.pose==Arc1||next.pose==Launch;
+        }
+    }
+    pass&=require(smoothRest,"continuous sit and prone tracks, sleep timer off, move and wheel at 7/16/33 ms");
+    m.setExpanded(true,true,false);m.reset();frame(0);
+    pass&=require(frame(3300).pose==Sit3&&frame(12600).pose==Lie4,"earlier packs without new rest poses");
+    m.setIdlePacks(true,true);m.setExtras(true,true,true);
     m.setExpanded(true,false);m.reset();frame(0);m.perform(3);bool compatible=true;
     for(int t=10;t<=2400;t+=10)compatible&=frame(t).pose<=Arc2;
     pass&=require(compatible,"1.3.0 packs only use available poses");

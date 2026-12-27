@@ -21,9 +21,14 @@ async function sheet(file,names){
     if(Math.min(...gaps)<3)console.warn(name,'crop margins',gaps);
     const left=Math.max(x0,xMin-2),top=Math.max(y0,yMin-2);
     const width=Math.min(x1,xMax+3)-left,height=Math.min(y1,yMax+3)-top;
-    const size=144,fit=138/Math.max(width,height,h/3*(file==='Recovery'?[.9,1.01,.9][row]:.93));
+    // Measure the new keys against the same ground line as idle, sit and
+    // sleep. The body gets wider as the knees fold and the elbows come down.
+    const heights=[122,115,108,108,106,102,98,94,89,84,78,69];
+    const size=144,fit=file==='Settle'?Math.min(138/width,heights[i]/height):
+      138/Math.max(width,height,h/3*(file==='Recovery'?[.9,1.01,.9][row]:.93));
     const dstW=Math.round(width*fit),dstH=Math.round(height*fit);
-    const padX=name.startsWith('drive')?size-3-dstW:Math.floor((size-dstW)/2);
+    const offset=file==='Settle'?[0,0,-2,0,-3,-3,-3,-3,1,2,2,0][i]:0;
+    const padX=name.startsWith('drive')?size-3-dstW:Math.floor((size-dstW)/2)+offset;
     const padY=size-3-dstH;
     const frame=await sharp(data,{raw}).extract({left,top,width,height})
       .resize(dstW,dstH,{fit:'fill'}).extend({left:padX,right:size-dstW-padX,top:padY,bottom:3,background:'#00000000'})
@@ -40,6 +45,7 @@ async function expand(){
   await sheet('Swing',[...series('sway'),...series('roar'),...series('roll')]);
   await sheet('Stride',[...series('stride'),...series('drive'),...series('strike',2),...series('arc',2)]);
   await sheet('Recovery',[...series('return'),...series('situp'),...series('bob')]);
+  await sheet('Settle',[...series('lower'),...series('reach'),...series('doze')]);
 }
 module.exports=expand;
 if(require.main===module)expand().catch(err=>{console.error(err);process.exitCode=1});

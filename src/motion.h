@@ -22,8 +22,9 @@ enum Pose { Idle, Step1, Step2, Step3, Step4, Tap, Grab, Call, Sit, Sleep, Dizzy
             Drive1,Drive2,Drive3,Drive4,
             Strike1,Strike2,
             Arc1,Arc2,Return1,Return2,Return3,Return4,
-            SitUp1,SitUp2,SitUp3,SitUp4,Bob1,Bob2,Bob3,Bob4,Bob5,Bob6 };
-static_assert(Bob6+1==poseCount);
+            SitUp1,SitUp2,SitUp3,SitUp4,Bob1,Bob2,Bob3,Bob4,Bob5,Bob6,
+            Lower1,Lower2,Lower3,Lower4,Reach1,Reach2,Reach3,Reach4,Doze1,Doze2,Doze3,Doze4 };
+static_assert(Doze4+1==poseCount);
 struct Rect { int l,t,r,b; };
 struct View {
     static constexpr unsigned Animate=1;
@@ -44,7 +45,7 @@ class Motion {
     std::minstd_rand rng{1};
     bool laughPack=false,lookPack=false,checked=false;
     bool guardPack=false,restPack=false,hearPack=false,arms=false;
-    bool expanded=false,transitions=false,manual=false;
+    bool expanded=false,transitions=false,detailedRest=false,manual=false;
     double pace=0,strokeX=0,strokeY=0,priorX=0,priorY=0,sideVelocity=0,load=0;
     int anchorX=0,anchorY=0;
     Ms coolDown=0,gripAt=0;
@@ -204,7 +205,24 @@ class Motion {
         for(auto k:sequence)if(elapsed<k.end)return k.frame;
         return Sit;
     }
-    static int restIndex(int p){
+    // Deadlines relative to the start of each action. Keep the initial bend
+    // slow, transfer weight faster, then ease into the seated / prone holds.
+    struct RestKey { int frame; unsigned end; };
+    static constexpr int seated=7, asleep=16;
+    static constexpr RestKey restKeys[]={
+        {Idle,0},{Sit1,135},{Sit2,247},{Lower1,345},{Lower2,434},
+        {Lower3,528},{Lower4,646},{Sit,796},
+        {Reach1,145},{Reach2,265},{Reach3,367},{Reach4,464},
+        {Doze1,565},{Doze2,677},{Doze3,805},{Doze4,949},{Sleep,1120}
+    };
+    static_assert(restKeys[seated].frame==Sit&&restKeys[asleep].frame==Sleep);
+    int restIndex(int p)const{
+        if(detailedRest){
+            if((p>=SitUp1&&p<=SitUp4)||p==Roll2||p==Topple)return seated;
+            if(p==Roll3||p==Roll4||p==Back||p==Side)return asleep-3;
+            for(int i=1;i<=asleep;++i)if(restKeys[i].frame==p)return i;
+            return 0;
+        }
         if(p>=SitUp1&&p<=SitUp4)return 5;
         if(p==Roll4||p==Roll3)return 8;
         if(p==Roll2)return 5;
@@ -216,9 +234,14 @@ class Motion {
         if(p>=Sit1&&p<=Sit4)return 1+p-Sit1;
         return 0;
     }
-    static int restPose(int index){
+    int restPose(int index)const{
+        if(detailedRest)return restKeys[std::clamp(index,0,int(asleep))].frame;
         constexpr int poses[]={Idle,Sit1,Sit2,Sit3,Sit4,Sit,Lie1,Lie2,Lie3,Lie4,Sleep};
         return poses[std::clamp(index,0,10)];
+    }
+    unsigned wakeInterval()const{
+        if(detailedRest)return wakeStride==1?27:19;
+        return wakeStride==1?43:30;
     }
     // Walk back along the same pose track from the current depth. A click or
     // wheel gesture can accelerate an existing wake-up without replaying it.
@@ -229,7 +252,7 @@ class Motion {
             riseAt=now;
             wakeStride=quick?2:1;
             const int steps=(wakeStage+wakeStride-1)/wakeStride;
-            riseEnd=riseAt+Ms(steps)*(quick?30:43);
+            riseEnd=riseAt+Ms(steps)*wakeInterval();
         }
         return std::max(now,riseEnd);
     }
@@ -260,14 +283,16 @@ class Motion {
 public:
     void reset(){
         auto saved=rng;bool laughs=laughPack,looks=lookPack;
-        bool guard=guardPack,rest=restPack,hear=hearPack,useArms=arms,full=expanded,extra=transitions;
+        bool guard=guardPack,rest=restPack,hear=hearPack,useArms=arms,full=expanded,extra=transitions,fine=detailedRest;
         *this=Motion{};rng=saved;setIdlePacks(laughs,looks);setExtras(guard,rest,hear);setArms(useArms);
-        setExpanded(full,extra);
+        setExpanded(full,extra,fine);
     }
     void seed(unsigned value){rng.seed(value);}
     void setExtras(bool guard,bool rest,bool hear){guardPack=guard;restPack=rest;hearPack=hear;}
     void setArms(bool enabled){arms=enabled;}
-    void setExpanded(bool enabled,bool extra=true){expanded=enabled;transitions=enabled&&extra;}
+    void setExpanded(bool enabled,bool extra=true,bool fine=true){
+        expanded=enabled;transitions=enabled&&extra;detailedRest=transitions&&fine;
+    }
     void perform(int index){
         if(index==0||index==1)preview(index==1);
         else if(index==2)listen();
@@ -340,7 +365,7 @@ public:
         if(fresh)activity(now);
         else if(dx||dy){
             const bool previewJitter=manual&&std::hypot(double(mx-anchorX),double(my-anchorY))<=std::max(7.,size*.22)
-                &&now-active<(laughAt!=noLaugh?laughDuration():heardAt!=noLaugh?2700:1640);
+                &&now<(laughAt!=noLaugh?laughAt+laughDuration():heardAt!=noLaugh?heardAt+2700:glanceAt+1240);
             if(!previewJitter&&restPack&&!wakeStage&&now>=until&&!scroll&&restIndex(pose)>0){
                 standUp(now,false);
             }else if(!restPack&&now-active>=12000&&now>=until&&!scroll)action(now,Jump,420);
@@ -367,7 +392,7 @@ public:
             }
             // Rate limit *phase*, never the position. Even a full-screen flick
             // cannot skip a leg pose. During a push only the feet keep stepping.
-            if(travel>=2||now<stepUntil||dragging||now-active<95){
+            if(!previewJitter&&(travel>=2||now<stepUntil||dragging||now-active<95)){
                 if(!expanded){
                     if(now>=stepUntil)step=0;
                     const double stride=std::min(travel/size*3.1,dt*(dragging?.013:.015));
@@ -457,10 +482,33 @@ public:
         int desired=Idle;
         double rise=0,slide=0,angle=0;
         bool resting=false;
+        double restMix=-1,opacity=255;
+        auto descend=[&](Ms elapsed,bool lie){
+            const int first=lie?seated+1:1,last=lie?asleep:seated;
+            unsigned start=0;
+            for(int i=first;i<=last;++i){
+                const auto key=restKeys[i];
+                if(elapsed<key.end){
+                    const double phase=double(elapsed-start)/(key.end-start);
+                    // Continuous motion across the interior keys. Only the
+                    // ends of the entire action come to a full stop.
+                    restMix=i==first?phase*phase*(2-phase):
+                            i==last?phase*(1+phase-phase*phase):phase;
+                    resting=true;
+                    return key.frame;
+                }
+                start=key.end;
+            }
+            return restKeys[last].frame;
+        };
         const bool returning=arms&&glanceAt!=noLaugh&&age>=10750&&age<11000;
         if(wakeStage){
-            const int elapsed=int((now-riseAt)/(wakeStride==1?43:30));
+            const int elapsed=int((now-riseAt)/wakeInterval());
             desired=restPose(wakeStage-wakeStride*(1+elapsed));
+            // A wake step can be shorter than a display tick. Never restart
+            // at zero on every frame, even when running in power-saving mode.
+            if(detailedRest&&now!=riseAt)
+                restMix=std::min(1.,(double((now-riseAt)%wakeInterval())+10.)/wakeInterval());
         }
         else if(pushing){
             desired=expanded?(now-gripAt<52?Grab:stepPose(true)):walking?Push1+int(step):Push1;
@@ -532,12 +580,23 @@ public:
             if(!expanded&&age>50)desired=step<2?Step2:Step4;
             rise=.034*std::abs(std::sin(pi*step/2.))*(1-smooth(age/88.));
         }else if(!held&&age>=12000){
-            resting=restPack&&age<12800;
-            desired=resting?Lie1+int((age-12000)/200):Sleep;
+            if(restPack&&detailedRest){
+                const Ms t=age-12000;
+                desired=descend(t,true);
+                opacity-=65*smooth((double(t)-restKeys[asleep].end+350.)/350.);
+            }else{
+                resting=restPack&&age<12800;
+                desired=resting?Lie1+int((age-12000)/200):Sleep;
+                if(desired==Sleep)opacity=190;
+            }
         }else if(!held&&(age>=3000||heardAt!=noLaugh)){
             const Ms start=glanceAt!=noLaugh?11000:(heardAt!=noLaugh?heardAt-active+hearLength:3000);
-            resting=restPack&&laughAt==noLaugh&&age>=start&&age-start<600;
-            desired=resting?Sit1+int((age-start)/150):Sit;
+            const bool sittingDown=restPack&&laughAt==noLaugh&&age>=start;
+            if(sittingDown&&detailedRest)desired=descend(age-start,false);
+            else{
+                resting=sittingDown&&age-start<600;
+                desired=resting?Sit1+int((age-start)/150):Sit;
+            }
         }
 
         // Keep trajectory and angular momentum independent from pose changes,
@@ -547,7 +606,8 @@ public:
         ease(lean,angle,dt,32,.09);
         if(desired!=pose){
             prev=pose;pose=desired;changed=now;
-            if(wakeStage)blend=wakeStride==1?38:28;
+            if(restMix>=0)blend=0;
+            else if(wakeStage)blend=wakeStride==1?38:28;
             else if(transitions&&pose>=SitUp1&&pose<=SitUp4)blend=pose==SitUp1?122:158;
             else if(transitions&&prev==SitUp4&&pose==Sit)blend=185;
             else if(transitions&&pose==Roll3&&prev==Roll4)blend=136;
@@ -572,12 +632,12 @@ public:
             else if(pose>=Cheer1||pose==Call)blend=47;
             else blend=62;
         }
-        const double u=blend?smooth(double(now-changed)/blend):1.;
+        const double u=restMix>=0?restMix:blend?smooth(double(now-changed)/blend):1.;
         const auto mix=static_cast<unsigned char>(std::max(1L,std::lround(255*u)));
         int px=clampAxis(bounds.l,bounds.r,radius,std::lround(x+side*shift*size));
         int py=clampAxis(bounds.t,bounds.b,radius,std::lround(y-lift*size));
         const double d=std::hypot(double(px-mx),double(py-my))/size;
-        const double goal=showingHand?255.:(pose==Sleep?190.:255.)*(.59+.41*smooth((d-.21)/.25));
+        const double goal=showingHand?255.:opacity*(.59+.41*smooth((d-.21)/.25));
         ease(alpha,goal,dt,29,.6);
         bool settling=x!=ax||y!=ay||side!=targetSide||effort!=(reach?1.:0.)||
                       lift!=rise||shift!=slide||lean!=angle||alpha!=goal;

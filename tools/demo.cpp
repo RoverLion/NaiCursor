@@ -88,9 +88,9 @@ int main(){
     const Ms stopped=t;
     m.frame(stopped,startX,88,88,{0,0,560,190},false);
     t=stopped+3000;
-    show(Rest,54,325);
+    show(Rest,62,325);
     t=stopped+12000;
-    show(Nap,72,325);
+    show(Nap,82,325);
     show(Wake,34,325,20);
     show(Look,94,325);
     show(BellyLaugh,330,325);
