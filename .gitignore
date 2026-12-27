@@ -1,0 +1,14 @@
+/build/
+/*.zip
+/art/*.dat
+/art/*.wav
+/dist/*.exe
+/dist/*check.txt
+/dist/settings.ini
+/.vs/
+*.obj
+*.pdb
+node_modules/
+__pycache__/
+Thumbs.db
+.DS_Store
