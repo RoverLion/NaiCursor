@@ -10,8 +10,6 @@
 
 使用 Node.js 和 sharp 运行 `node tools/pack.cjs` 可切分素材并生成图标，`node tools/expand.cjs` 单独切分三张新动作表。运行 `node tools/eyes.cjs` 检查眼睛以外的区域，并导出特写。
 
-动作参考来自 NaiwaHub 的[抱肚侧瞥](https://naiwahub.com/zh/memes/dot-naiwa-0005)、[捧腹大笑](https://naiwahub.com/zh/memes/ghn-naiwa-wallpaper-1c05a2a8af20)、[听到了](https://naiwahub.com/zh/memes/naiwa-14)和[快摇手势](https://naiwahub.com/zh/memes/community-naiwa-ccec2493fe37)。
-
 ## Nailoong.png
 
 Use case: identity-preserve. Using the supplied character image as the exact reference, generate a clean production 3D animation sprite atlas of this same chubby yellow mascot for a desktop cursor companion, ON A TRUE TRANSPARENT BACKGROUND. ONE RECTANGULAR LANDSCAPE PNG, aspect ratio 4:3. Very strict invisible grid of FOUR equal-width columns by THREE equal-height rows. EXACTLY TWELVE full body poses, one in the center of each square cell, full body with margins on all sides, never overlapping, no shadow, no frame or text, no props or marks. Same size and proportions in each cell, feet aligned. Keep the reference's tiny round head flowing smoothly into a very large pear-shaped golden yellow belly, palest cream belly patch, protruding round bright green eyes with black pupils, tiny straight comical mouth, brown gradient tips on hands and feet, soft matte 3D lighting. No clothes, no horns, no hair, no tail. Every figure faces right in a three-quarter view, looking towards the right, camera constant.
