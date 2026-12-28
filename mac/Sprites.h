@@ -84,6 +84,8 @@ public:
         motion.setArms(has(pet::Cheer1,pet::Hold4));
         motion.setExpanded(has(pet::Idle,pet::Arc2),has(pet::Return1,pet::Bob6),
                            has(pet::Lower1,pet::Doze4));
+        motion.enableStretch(has(pet::Stretch1,pet::Stretch13));
+        motion.enableExtras(complete());
     }
     bool load(NSString *folder,int size) {
         if (!folder.length) return false;
@@ -111,7 +113,7 @@ public:
                     CFRelease(image);
                 }
                 if (!i&&!frames[0]) return false;
-                if (calibrate && int(i)>pet::Jump && frames[i] && !lightFrame(int(i))) return false;
+                if (calibrate && pet::lighting::needsCorrection(int(i)) && frames[i] && !lightFrame(int(i))) return false;
             }
         }
         return true;

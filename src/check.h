@@ -1,3 +1,5 @@
+#include "stretch_check.h"
+#include "extras_check.h"
 // Explicit --check only. The layered window stays hidden. No device events are sent,
 // system settings are untouched, and no pointer positions or audio are recorded.
 static unsigned long long cpuTime(){
@@ -44,6 +46,8 @@ int Companion::check(){
     const auto style=GetWindowLongPtrW(overlay,GWL_EXSTYLE);
     const auto wanted=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_LAYERED|WS_EX_TOPMOST;
     bool pass=require((style&wanted)==wanted&&!IsWindowVisible(overlay),"click-through layered surface, hidden");
+    pass&=require(pet::checkStretch(),"grounded eye rub, hourly trigger, rest, input interrupts and old packs");
+    pass&=require(pet::checkExtras(),"remaining motion cue tracks, real gesture paths, interruptions, timing and rest");
     pass&=require(hotkeys.check(instance,owner),"hotkey controls, duplicate and registration conflicts, rollback");
     pass&=require(listen(true)&&listen(false),"register and release raw mouse");
     bool watching=volume.start(owner,VOLUME);

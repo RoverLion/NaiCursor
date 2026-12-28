@@ -4,8 +4,8 @@
 1 ICON "src\\pet.ico"
 1 RT_MANIFEST "src\\app.manifest"
 1 VERSIONINFO
- FILEVERSION 1,3,3,0
- PRODUCTVERSION 1,3,3,0
+ FILEVERSION 1,4,0,0
+ PRODUCTVERSION 1,4,0,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 1
@@ -16,10 +16,13 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "奶蛙小精灵（鼠标伴侣）\0"
    VALUE "InternalName", "TailCursor\0"
+   VALUE "CompanyName", "RoverLion\0"
+   VALUE "LegalCopyright", "TailCursor software © RoverLion\0"
+   VALUE "Comments", "github.com/RoverLion/TailCursor\0"
    VALUE "OriginalFilename", "TailCursor.exe\0"
    VALUE "ProductName", "奶蛙小精灵（鼠标伴侣）\0"
-   VALUE "FileVersion", "1.3.3\0"
-   VALUE "ProductVersion", "1.3.3\0"
+   VALUE "FileVersion", "1.4.0\0"
+   VALUE "ProductVersion", "1.4.0\0"
   END
  END
  BLOCK "VarFileInfo"

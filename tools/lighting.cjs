@@ -51,15 +51,38 @@ function level(image){
     return [avg(0,.36,.64),avg(0,.85,.99),avg(1,.36,.64)];
 }
 
+// The corner reveal starts with just the fingertips. Its cropped poses have
+// no representative belly or sunlit gold, so check the shared grip instead.
+function checkGrip(peeks,side){
+    if(peeks.length!==7)throw Error('Incomplete corner sequence');
+    for(const [i,pose] of peeks.entries()){
+        for(let y=Math.ceil(84*side/144);y<Math.floor(102*side/144);y++){
+            if(pose[4*(y*side+Math.floor(136*side/144))+3]<128)
+                throw Error('Missing corner grip in peek'+(i+1)+' at '+side+'px');
+            // From first elbow contact onward, the native grip is identical.
+            // Check before downsampling can mix in the moving arm.
+            if(side===144&&i>=2){
+                const start=4*(y*side+133), end=4*(y*side+142);
+                if(!pose.subarray(start,end).equals(peeks[1].subarray(start,end)))
+                    throw Error('Corner grip moved in peek'+(i+1)+' at row '+y);
+            }
+        }
+    }
+}
+
 async function check(){
+    const partial=name=>/^peek[1-7]\.png$/.test(name);
+    const fullNames=names.filter(name=>!partial(name));
     for(const side of [36,52,72,96,144]){
-        const [idle,...animated]=(await loadFrames(side)).map(level);
+        const frames=await loadFrames(side);
+        checkGrip(frames.filter((_,i)=>partial(names[i])),side);
+        const [idle,...animated]=frames.filter((_,i)=>!partial(names[i])).map(level);
         // Leave room for natural changes of self-shadow and silhouette.
         const tolerance=[12,11,6];
         const error=[0,0,0];
         for(const [j,pose] of animated.entries())for(let k=0;k<3;k++){
             const diff=Math.abs(pose[k]-idle[k]);
-            if(diff>tolerance[k])throw Error('Lighting mismatch in '+names[j+1]+' at '+side+'px');
+            if(diff>tolerance[k])throw Error('Lighting mismatch in '+fullNames[j+1]+' at '+side+'px');
             error[k]+=diff/animated.length;
         }
         if(error[0]>4||error[1]>4||error[2]>2.5)throw Error('Lighting drift at '+side+'px');
