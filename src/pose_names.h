@@ -26,7 +26,27 @@ inline constexpr const char* files[] = {
     "doze1.png", "doze2.png", "doze3.png", "doze4.png",
     "stretch1.png", "stretch2.png", "stretch3.png", "stretch4.png", "stretch5.png",
     "stretch6.png", "stretch7.png", "stretch8.png", "stretch9.png", "stretch10.png",
-    "stretch11.png", "stretch12.png", "stretch13.png"
+    "stretch11.png", "stretch12.png", "stretch13.png",
+    "balance.png", "brake.png", "catch.png", "charge.png", "coil.png",
+    "droop.png", "drowsy.png", "exhale.png", "eye1.png", "eye2.png",
+    "fists.png", "gaze0.png", "gaze1.png", "gaze2.png", "gaze3.png",
+    "gaze4.png", "gaze5.png", "gaze6.png", "gaze7.png", "inhale.png",
+    "loose.png", "lunge.png", "oneleg.png", "pant.png", "pata.png",
+    "patb.png", "patc.png", "peek1.png", "peek2.png", "peek3.png",
+    "peek4.png", "peek5.png", "peek6.png", "peek7.png", "pick.png",
+    "pinbrace1.png", "pinbrace2.png", "pinbrace3.png", "pinbrace4.png", "pinbrace5.png",
+    "pinbrace6.png", "pinbrace7.png", "pinbrace8.png", "pinreturn2.png", "pinreturn3.png",
+    "pinspin2.png", "pinspin3.png", "pinspin4.png", "pinspin5.png", "pinspin6.png",
+    "pinspin7.png", "pinspin8.png", "power1.png", "power2.png", "power3.png",
+    "power4.png", "puff.png", "scratch.png", "scratch2.png", "seat1.png",
+    "seat2.png", "seat3.png", "seat4.png", "seat6.png", "seat7.png",
+    "seat8.png", "seat9.png", "seat10.png", "seat11.png", "seat12.png",
+    "second.png", "shift2.png", "shift3.png", "shift6.png", "shift7.png",
+    "shift8.png", "shift9.png", "shift10.png", "shift11.png", "shift12.png",
+    "shove.png", "sore0.png", "spin9.png", "spin10.png", "spin11.png",
+    "spin12.png", "startle.png", "steady.png", "sweat1.png", "sweat2.png",
+    "teeth1.png", "teeth2.png", "teeth3.png", "teeth4.png", "trip.png",
+    "wall.png", "wave.png"
 };
 inline constexpr int poseCount = sizeof(files)/sizeof(*files);
 }

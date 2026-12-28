@@ -3,6 +3,8 @@
 #import "Volume.h"
 #include "../src/origin.h"
 #include "../src/stretch_check.h"
+#include "../src/extras_check.h"
+#include "../src/extra_menu.h"
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -13,7 +15,8 @@ inline double seconds() {return NSProcessInfo.processInfo.systemUptime;}
 inline pet::Ms now() {return pet::Ms(seconds()*1000);}
 inline int pixel(CGFloat n) {return int(std::lround(n));}
 enum Command { Pause=1, Eco, Sound, VolumeOn, Call, Open, Reload, Settings, Quit,
-               Choose, Size=20, Action=30 };
+               Choose, Size=20, Action=30, Extra=40 };
+static_assert(Action+pet::Motion::stretchAction<Extra);
 static_assert(pet::Motion::stretchAction==actionCount); // Menu only, after the four shortcuts.
 inline NSString *title(NSString *pack) {
     return [pack isEqualToString:@"Nailoong"] ? @"奶蛙" : pack;
@@ -52,7 +55,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     NSString *_pack;
     int _index;
     bool _paused, _menuOpen, _eco, _sound, _volumeOn;
-    double _lastSound, _deadline, _phase;
+    double _lastSound, _deadline, _phase, _nextClockCheck;
 }
 
 - (void)save {
@@ -113,6 +116,11 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     const pet::Rect area{tc::pixel(NSMinX(bounds)),tc::pixel(-NSMaxY(bounds)),
                          tc::pixel(NSMaxX(bounds)),tc::pixel(-NSMinY(bounds))};
     const auto t=tc::seconds();
+    if (t>=_nextClockCheck) {
+        NSInteger hour=[NSCalendar.currentCalendar component:NSCalendarUnitHour fromDate:NSDate.date];
+        _motion.night(hour>=22 || hour<6);
+        _nextClockCheck=t+60.;
+    }
     const auto v=_motion.frame(pet::Ms(t*1000),tc::pixel(pt.x),tc::pixel(-pt.y),tc::sizes[_index],area,_eco);
     int span=_sprites->extent();
     if (_sprites->changed(v)) {
@@ -149,6 +157,10 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
                 event.type!=NSEventTypeLeftMouseUp,tc::pixel(p.x),tc::pixel(-p.y));
             break;
         }
+        case NSEventTypeOtherMouseDown:
+            if (event.buttonNumber!=2) return;
+            _motion.middle(tc::now());
+            break;
         case NSEventTypeScrollWheel: {
             CGFloat dy=event.scrollingDeltaY;
             if (!dy) dy=event.scrollingDeltaX;
@@ -202,7 +214,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     __weak TCApp *owner=self;
     const NSEventMask mask=NSEventMaskMouseMoved|NSEventMaskLeftMouseDragged|
         NSEventMaskRightMouseDragged|NSEventMaskOtherMouseDragged|NSEventMaskLeftMouseDown|
-        NSEventMaskLeftMouseUp|NSEventMaskRightMouseDown|NSEventMaskScrollWheel;
+        NSEventMaskLeftMouseUp|NSEventMaskRightMouseDown|NSEventMaskOtherMouseDown|NSEventMaskScrollWheel;
     _globalMonitor=[NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *e) {
         [owner mouse:e];
     }];
@@ -280,6 +292,17 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     }
     [self add:menu title:@"伸懒腰揉眼睛" command:tc::Action+pet::Motion::stretchAction check:NO]
         .enabled=[self canPlay:pet::Motion::stretchAction];
+    NSMenu *actions=[[NSMenu alloc] initWithTitle:@"更多动作"];
+    actions.autoenablesItems=NO;
+    NSMenuItem *parent=[self add:menu title:actions.title command:0 check:NO];
+    parent.submenu=actions;
+    parent.enabled=!_paused && _sprites->complete();
+    for (int n=1;n<=pet::lastExtra;++n) {
+        if (!pet::extraMenu[n]) continue;
+        if (pet::extraMenuDivider(n)) [actions addItem:NSMenuItem.separatorItem];
+        NSString *title=[NSString stringWithUTF8String:pet::extraMenu[n]];
+        [self add:actions title:title command:tc::Extra+n check:NO].enabled=parent.enabled;
+    }
     [self add:menu title:@"动画快捷键…" command:tc::Settings check:NO];
     [menu addItem:NSMenuItem.separatorItem];
     [self add:menu title:@"退出" command:tc::Quit check:NO];
@@ -295,6 +318,14 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
 }
 - (void)choose:(NSMenuItem *)item {
     int cmd=int(item.tag);
+    if (cmd>=tc::Extra) {
+        int n=cmd-tc::Extra;
+        if (n<=pet::lastExtra && pet::extraMenu[n] && !_paused && _sprites->complete()) {
+            _motion.playExtra(n);
+            [self wake];
+        }
+        return;
+    }
     if (cmd>=tc::Action) {[self play:cmd-tc::Action];return;}
     switch (cmd) {
         case tc::Quit:[NSApp terminate:nil];return;
@@ -380,6 +411,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
 // No global hooks, audio device or graphical session are needed for CI.
 static int runSmokeCheck() {
     if (!pet::checkStretch()) return 10;
+    if (!pet::checkExtras()) return 11;
     tc::Bindings keys=tc::defaults;
     if (tc::conflict(keys)!=-1 || tc::modLabels().count!=tc::modCount) return 1;
     keys[2]=keys[0];
@@ -391,17 +423,20 @@ static int runSmokeCheck() {
         if (!sprites.load(tc::builtIn(),size) || !sprites.complete()) return 4;
         pet::Motion m;
         sprites.configure(m);
-        for (int i=0;i<=pet::Motion::stretchAction;++i) {
+        const auto exercise=[&](int i,bool extra) {
             m.reset();
             const auto start=m.frame(0,400,400,size,{0,0,1024,768},false);
-            m.perform(i);
+            if (extra) m.playExtra(i);
+            else m.perform(i);
+            const bool stretch=!extra && i==pet::Motion::stretchAction;
             bool played=false;
             std::array<bool,pet::Stretch13-pet::Stretch1+1> reached{};
-            for (int t=16;t<6200;t+=16) {
+            const int step=extra?32:16;
+            for (int t=step;t<(extra?9800:6200);t+=step) {
                 auto v=m.frame(t,400,400,size,{0,0,1024,768},false);
-                if (v.pose<0 || v.pose>=int(pet::poseCount)) return 5;
-                played|=t<2000 && v.pose!=pet::Idle;
-                if (i==pet::Motion::stretchAction && t<=5000) {
+                if (v.pose<0 || v.pose>=pet::poseCount || v.prev<0 || v.prev>=pet::poseCount) return 5;
+                played|=t<2800 && v.pose!=pet::Idle;
+                if (stretch && t<=5000) {
                     if (v.x!=start.x || v.y!=start.y || v.angle!=start.angle || v.mirror!=start.mirror) return 8;
                     if (v.pose>=pet::Stretch1 && v.pose<=pet::Stretch13) reached[v.pose-pet::Stretch1]=true;
                 }
@@ -411,11 +446,23 @@ static int runSmokeCheck() {
                 CGImageRelease(image);
             }
             if (!played) return 7;
-            if (i==pet::Motion::stretchAction && std::find(reached.begin(),reached.end(),false)!=reached.end())
+            if (stretch && std::find(reached.begin(),reached.end(),false)!=reached.end())
                 return 9;
+            return 0;
+        };
+        for (int i=0;i<=pet::Motion::stretchAction;++i) {
+            if (int error=exercise(i,false)) return error;
+        }
+        for (int n=1;n<=pet::lastExtra;++n) {
+            if (!pet::extraMenu[n]) continue;
+            if (int error=exercise(n,true)) {
+                std::fprintf(stderr,"Action %d failed at %d px (error %d)\n",n,size,error);
+                return error;
+            }
         }
     }
-    std::printf("PASS: %d PNGs, 4 sizes, 5 actions, grounded stretch, shortcut validation\n",int(pet::poseCount));
+    std::printf("PASS: %d PNGs, 4 sizes, %d menu actions, grounded stretch, shortcut validation\n",
+                pet::poseCount,tc::actionCount+pet::lastExtra);
     return 0;
 }
 

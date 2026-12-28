@@ -5,6 +5,9 @@ on:
     paths:
       - 'mac/**'
       - 'src/motion.h'
+      - 'src/poses.h'
+      - 'src/extra*.h'
+      - 'src/pointer*.h'
       - 'src/stretch_check.h'
       - 'src/origin.h'
       - 'tools/check_origin.py'

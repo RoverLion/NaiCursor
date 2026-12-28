@@ -11,6 +11,7 @@
 #include <cstdio>
 #include "sprites.h"
 #include "motion.h"
+#include "extra_menu.h"
 #include "frame_clock.h"
 #include "origin.h"
 #include "volume.h"
@@ -27,8 +28,9 @@ constexpr UINT_PTR RETRY_TRAY=18;
 constexpr wchar_t APP[]=L"奶蛙小精灵（鼠标伴侣）", CLASSNAME[]=L"TailCursor.Controller.1";
 enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,SHORTCUTS,ANIMATION,
                   STRETCH=ANIMATION+Motion::stretchAction,
-                  SMALL=20,MEDIUM,LARGE,XLARGE_PET,FIRST=100 };
+                  SMALL=20,MEDIUM,LARGE,XLARGE_PET,EXTRA=40,FIRST=100 };
 static_assert(STRETCH>=ANIMATION+AnimationHotkeys::count && STRETCH<SMALL);
+static_assert(EXTRA>XLARGE_PET && EXTRA+lastExtra<FIRST);
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
     DWORD a=GetFileAttributesW(file.c_str());
@@ -64,7 +66,7 @@ class Companion {
     UINT sizeIndex=1;
     int pixels=0;
     FrameClock timing;
-    Ms lastSound=0;
+    Ms lastSound=0,nextClockCheck=0;
     HMONITOR monitor=nullptr;
     Rect bounds{};
     UINT dpi=96;
@@ -138,6 +140,7 @@ class Companion {
         motion.setArms(sprites.has(Cheer1,Hold4));
         motion.setExpanded(available[3],sprites.has(Return1,Bob6),sprites.has(Lower1,Doze4));
         motion.enableStretch(sprites.has(Stretch1,Stretch13));
+        motion.enableExtras(sprites.has(Idle,poseCount-1));
         if(raw&&!testing&&!liveTest&&available!=previous)hotkeys.start(owner,available);
         dirty=true;
         return true;
@@ -206,6 +209,13 @@ class Companion {
     }
     bool render(Ms now,POINT pt){
         screen(pt);
+        // Sample local time on an existing frame. Never wake a sleeping pet.
+        if(now>=nextClockCheck){
+            SYSTEMTIME local{};
+            GetLocalTime(&local);
+            motion.night(local.wHour>=22||local.wHour<6);
+            nextClockCheck=now+60000;
+        }
         auto v=motion.frame(now,pt.x,pt.y,pixels,bounds,eco);
         if(dirty||v.x!=last.x||v.y!=last.y||v.pose!=last.pose||v.angle!=last.angle||
            v.mirror!=last.mirror||v.alpha!=last.alpha||v.mix!=last.mix||v.turn!=last.turn||
@@ -246,6 +256,7 @@ class Companion {
             if(f&RI_MOUSE_LEFT_BUTTON_DOWN)motion.click(now,true,true,pt.x,pt.y);
             if(f&RI_MOUSE_LEFT_BUTTON_UP)motion.click(now,true,false,pt.x,pt.y);
             if(f&RI_MOUSE_RIGHT_BUTTON_DOWN)motion.click(now,false,true,pt.x,pt.y);
+            if(f&RI_MOUSE_MIDDLE_BUTTON_DOWN)motion.middle(now);
             if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))motion.wheel(now,static_cast<SHORT>(m.usButtonData));
         }
         wake();
@@ -308,6 +319,10 @@ class Companion {
             if(!paused&&!inMenu&&sprites.has(Stretch1,Stretch13)){motion.perform(Motion::stretchAction);wake();}
             return true;
         }
+        if(id>EXTRA&&id<=EXTRA+lastExtra&&extraMenu[id-EXTRA]){
+            if(!paused&&!inMenu&&sprites.has(Idle,poseCount-1)){motion.playExtra(int(id-EXTRA));wake();}
+            return true;
+        }
         bool ok=true;
         if(id==ECO)eco=!eco;
         else if(id==SOUND){sound=!sound;if(sound)react(true);else stopSound();}
@@ -355,6 +370,17 @@ class Companion {
             AppendMenuW(m,paused?MF_GRAYED:MF_STRING,ANIMATION+i,hotkeys.menuLabel(i,paused).c_str());
         if(sprites.has(Stretch1,Stretch13))
             AppendMenuW(m,paused?MF_GRAYED:MF_STRING,STRETCH,L"伸懒腰揉眼睛");
+        if(sprites.has(Idle,poseCount-1)){
+            HMENU actions=CreatePopupMenu();
+            for(int id=1;id<=lastExtra;++id){
+                if(!extraMenu[id])continue;
+                if(extraMenuDivider(id))AppendMenuW(actions,MF_SEPARATOR,0,nullptr);
+                wchar_t label[64]{};
+                if(MultiByteToWideChar(CP_UTF8,0,extraMenu[id],-1,label,ARRAYSIZE(label)))
+                    AppendMenuW(actions,MF_STRING,EXTRA+id,label);
+            }
+            AppendMenuW(m,MF_POPUP|(paused?MF_GRAYED:MF_STRING),reinterpret_cast<UINT_PTR>(actions),L"更多动作");
+        }
         AppendMenuW(m,MF_STRING,SHORTCUTS,L"动画快捷键…");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,QUIT,L"退出");
