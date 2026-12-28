@@ -6,11 +6,13 @@
 #include <cstdint>
 
 namespace pet::scenes {
+// Keep the original review numbers so existing menu commands and 15 Stretch
+// stay aligned. Slots 7 (wheel sprint) and 14 (leap chase) were retired.
 enum Id {
     Stopped=0,
-    QuickStop, DoublePunch, HeavyPunch, HardPush, EyeFollow, Circles, WheelSprint, AtEdge,
-    Reversals, CrossArms, RapidClicks, ShakeAgain, Corner, LeapAfter, Stretch,
-    Yawn, WakeSlowly, Scratch, BellyPats, Caught, Balance, Trip, LongGlance
+    QuickStop, DoublePunch, HeavyPunch, HardPush, EyeFollow, Circles,
+    AtEdge=8, Reversals, CrossArms, RapidClicks, ShakeAgain, Corner,
+    Stretch=15, Yawn, WakeSlowly, Scratch, BellyPats, Caught, Balance, Trip, LongGlance
 };
 struct Key {
     int frame;
@@ -83,17 +85,6 @@ inline constexpr Key kCircles[]={
     {ExtraShift9,80,80},{ExtraShift10,100,100},{Lower1,100,100},{Sit2,100,100},{ExtraShift11,100,100},
     {ExtraShift12,120,120},{Idle,260,120},
 };
-inline constexpr Key kWheelSprint[]={
-    {Crouch,100,80},{Arc1,80,60,0,-8},{Launch,100,80,0,-16},{Step1,40,40,0,-17},{Stride1,40,40,0,-19},
-    {Step2,40,40,0,-20},{Stride2,40,40,0,-19},{Step3,40,40,0,-17},{Stride3,40,40,0,-15},
-    {Step4,40,40,0,-14},{Stride4,40,40,0,-15},{Step1,40,40,0,-17},{Stride1,40,40,0,-19},
-    {Step2,40,40,0,-20},{Stride2,40,40,0,-19},{Step3,40,40,0,-17},{Stride3,40,40,0,-15},
-    {Step4,40,40,0,-14},{Stride4,40,40,0,-15},{Step1,40,40,0,-17},{Stride1,40,40,0,-19},
-    {Step2,40,40,0,-20},{Stride2,40,40,0,-19},{Step3,40,40,0,-17},{Stride3,40,40,0,-15},
-    {Step4,40,40,0,-14},{Stride4,40,40,0,-15},{Arc2,100,80,0,-4},{Land,100,80},{ExtraCatch,120,100},
-    {ExtraPant,300,100},{ExtraPuff,260,160,2,0,2},{ExtraPant,260,160},{ExtraPuff,280,160,1,0,1},
-    {ExtraPant,360,160},{Sit1,160,120},{Idle,260,120},
-};
 inline constexpr Key kAtEdge[]={
     {Step1,60,60},{Stride1,60,60},{Step2,60,60},{Stride2,60,60},{Step3,60,60},{Stride3,60,60},
     {Step4,60,60},{Stride4,60,60},{Grab,100,100},{ExtraShove,160,120},{ExtraWall,240,180},
@@ -134,11 +125,6 @@ inline constexpr Key kCorner[]={
     {ExtraPeek3,140,100},{ExtraPeek2,140,100},{ExtraPeek1,180,100},{Stride3,80,80},{Step4,80,80},
     {Stride4,80,80},{Step1,80,80},{Stride1,80,80},{Step2,80,80},{Stride2,80,80},{Step3,80,80},
     {Idle,220,130},
-};
-inline constexpr Key kLeapAfter[]={
-    {ExtraGaze0,100,60},{ExtraStartle,320,100},{Crouch,120,100},{Step1,60,60,0,-4},{Stride1,60,60},
-    {Step2,60,60},{Stride2,60,60},{Step3,60,60,0,-4},{Stride3,60,60},{Step4,60,60},{Stride4,60,60},
-    {ExtraCatch,180,120},{Sit1,180,120},{Idle,260,120},
 };
 inline constexpr Key kYawn[]={
     {ExtraGaze2,280,80},{ExtraDroop,520,140},{ExtraInhale,180,120},{ExtraExhale,400,140},
@@ -194,14 +180,14 @@ inline constexpr Clip clips[]={
     kHardPush,
     kEyeFollow,
     kCircles,
-    kWheelSprint,
+    {}, // 07 wheel sprint removed.
     kAtEdge,
     kReversals,
     kCrossArms,
     kRapidClicks,
     kShakeAgain,
     kCorner,
-    kLeapAfter,
+    {}, // 14 leap chase removed.
     {}, // The hourly stretch has its own clock.
     kYawn,
     kWakeSlowly,
@@ -215,9 +201,9 @@ inline constexpr Clip clips[]={
 
 constexpr bool validClips(){
     for(int id=QuickStop;id<=LongGlance;++id){
-        if(id==Stretch)continue;
         const Clip c=clips[id];
-        if(!c.count||c.keys[c.count-1].frame!=Idle)return false;
+        if(!c.count)continue;
+        if(c.keys[c.count-1].frame!=Idle)return false;
         for(int i=0;i<c.count;++i){
             const Key& k=c.keys[i];
             if(k.frame<0||k.frame>=poseCount||!k.duration||k.fade>k.duration)return false;

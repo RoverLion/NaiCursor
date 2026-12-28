@@ -1,5 +1,6 @@
 #pragma once
 #include "motion.h"
+#include "extra_menu.h"
 #include "pointer_check.h"
 
 namespace pet {
@@ -24,7 +25,7 @@ inline bool checkExtras(){
     if(at(20).pose!=Idle)return false;
     m.enableExtras(true);
     for(unsigned step:{7u,16u,33u})for(int id=QuickStop;id<=LongGlance;++id){
-        if(id==Stretch)continue;
+        if(!clips[id].count)continue;
         m.reset();const auto base=at(0);m.playExtra(id);
         const auto& track=clips[id];
         int next=0;
@@ -59,15 +60,29 @@ inline bool checkExtras(){
     if(power<ExtraPower1||power>ExtraPower4||teeth<ExtraTeeth1||teeth>ExtraTeeth4)return false;
     m.click(6340,true,false,670,500);
     if(!played(ExtraSweat2,6340,7800,670))return false;
+    // Rapid wheel input only extends the normal jump/slide; retired cues 07
+    // and 14 cannot be queued from their old menu slots either.
+    if(extraMenu[7]||extraMenu[14])return false;
     for(int d:{-120,120}){
         m.reset();at(0);
         for(Ms t:{20u,100u,180u}){m.wheel(t,d);at(t);}
-        if(!played(Stride1,190,690)||!played(ExtraPuff,700,2200))return false;
+        bool pant=false,run=false;
+        for(Ms t=190;t<2200;t+=16){
+            const int p=at(t).pose;
+            pant|=p==ExtraPant||p==ExtraPuff;
+            run|=(p>=Step1&&p<=Step4)||(p>=Push1&&p<=Push4)||(p>=Stride1&&p<=Stride4);
+        }
+        if(pant||run||at(2200).pose!=Idle)return false;
+    }
+    for(int removed:{7,14}){
+        m.reset();at(0);m.playExtra(removed);
+        for(Ms t=16;t<2000;t+=16)if(at(t).pose!=Idle)return false;
     }
     m.reset();at(0);at(12,775);
     if(at(117,775).pose!=ExtraBrake)return false;
-    m.reset();at(0);
-    if(at(15,1340).pose!=ExtraGaze0||at(145,1340).pose!=ExtraStartle)return false;
+    m.reset();at(0);bool startled=false;
+    for(Ms t=15;t<2000;t+=16)startled|=at(t,1340).pose==ExtraStartle;
+    if(startled)return false;
     m.reset();at(0,1919);if(!played(ExtraWall,20,1400,1919))return false;
     m.reset();at(0,0,0);if(!played(ExtraPeek7,20,4100,0,0))return false;
     m.reset();at(0,0,0);m.playExtra(Stretch);

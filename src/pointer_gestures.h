@@ -34,7 +34,7 @@ class PointerGestures {
     int count=0,corner=0,sense=0,edge=0,eyes=0,look=0,minY=0,maxY=0;
     bool ready=false,edgePlayed=false;
     Time movement=0,previous=0,edgeSince=0,sweepStart=0,peakAt=0,turnAt=0;
-    Time brakeAt=0,lookUntil=0,nextLeap=0,avoidBrake=0,fastUntil=0;
+    Time brakeAt=0,lookUntil=0,avoidBrake=0,fastUntil=0;
     double runLength=0;
     unsigned wake=0;
 
@@ -132,11 +132,12 @@ public:
             const Point old=last;
             last=p;
             const double distance=std::hypot(double(dx),double(dy));
+            // A cursor warp (display switch, remote desktop) is not a gesture:
+            // re-anchor the tracker without playing a chase or follow-up brake.
             const double leap=std::max(3.5*size,std::clamp(.4*std::min(r-l,b-top),300.,650.));
             if(distance>=leap&&(dt<=60||gap>700)){
                 begin(now,p);
-                if(now<nextLeap)return 0;
-                nextLeap=now+1600;return 14;
+                return 0;
             }
             if(gap>700)begin(now,old);
             movement=now;

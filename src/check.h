@@ -47,7 +47,7 @@ int Companion::check(){
     const auto wanted=WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_LAYERED|WS_EX_TOPMOST;
     bool pass=require((style&wanted)==wanted&&!IsWindowVisible(overlay),"click-through layered surface, hidden");
     pass&=require(pet::checkStretch(),"grounded eye rub, hourly trigger, rest, input interrupts and old packs");
-    pass&=require(pet::checkExtras(),"all 23 motion cues, real gesture paths, interruptions, timing and rest");
+    pass&=require(pet::checkExtras(),"remaining motion cue tracks, real gesture paths, interruptions, timing and rest");
     pass&=require(hotkeys.check(instance,owner),"hotkey controls, duplicate and registration conflicts, rollback");
     pass&=require(listen(true)&&listen(false),"register and release raw mouse");
     bool watching=volume.start(owner,VOLUME);

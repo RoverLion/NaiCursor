@@ -13,8 +13,9 @@ inline bool checkPointerGestures(){
     if(sample(32,401,502)!=5||g.gaze()!=2)return false;
     if(sample(212,401,502)||g.delay())return false;
     if(sample(228,420,502)||sample(244,449,502))return false;
+    // A cursor jump resets tracking without starting a chase or brake scene.
     g.clear();sample(0,400);
-    if(sample(16,1040)!=14||sample(1000,1040))return false;
+    if(sample(16,1040)||sample(120,1040))return false;
     g.clear();sample(0,400);
     if(sample(10,600)||g.delay()!=105||sample(114,600)||sample(115,600)!=1)return false;
     if(sample(200,600)||g.delay())return false;
@@ -40,14 +41,14 @@ inline bool checkPointerGestures(){
         g.clear();
         for(int t=0;t<=2100;t+=dt){
             int a=sample(t,wave(t,800));
-            if((t>=600&&a!=9)||a==1||a==6||a==14)return false;
+            if((t>=600&&a!=9)||a==1||a==6)return false;
         }
         if(g.delay()!=220)return false;
         // A fast shake is reserved for the separate shake detector.
         g.clear();
         for(int t=0;t<=800;t+=dt){
             int a=sample(t,wave(t,160));
-            if(a==9||a==6||a==1||a==14)return false;
+            if(a==9||a==6||a==1)return false;
         }
         if(sample(1000,wave(800/dt*dt,160)))return false;
         for(int sign:{-1,1})for(double phase:{0.,.72,2.44}){
@@ -62,7 +63,7 @@ inline bool checkPointerGestures(){
                     ++hits;
                 }
                 if(action==5&&t>=400)directions|=1<<g.gaze();
-                if(action==1||action==9||action==14)return false;
+                if(action==1||action==9)return false;
             }
             if(hits!=1||(directions&0x55)!=0x55)return false;
         }

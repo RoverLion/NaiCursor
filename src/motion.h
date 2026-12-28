@@ -32,9 +32,8 @@ class Motion {
     bool extraPack=false,lateNight=false,lockedEyes=false,waitForMove=false;
     PointerGestures pointer;
     scenes::Playback show;
-    Ms pressedAt=0,lastClick=noLaugh,lastWheel=noLaugh,lastShake=noLaugh,catchUp=0;
-    int punches=0,rolls=0;
-    double surpriseX=0,surpriseY=0;
+    Ms pressedAt=0,lastClick=noLaugh,lastShake=noLaugh,catchUp=0;
+    int punches=0;
     static constexpr unsigned chargeDelay=420;
     std::minstd_rand rng{1};
     bool laughPack=false,lookPack=false,checked=false;
@@ -114,7 +113,6 @@ class Motion {
         show={id,at,first,preview};
         until=recover=stepUntil=0;scroll=pendingWheel=0;raised=0;
         laughAt=glanceAt=heardAt=stretchAt=noLaugh;
-        if(id==scenes::LeapAfter){surpriseX=x;surpriseY=y;}
     }
     void cancelScene(){
         show={};pointer.clear();lockedEyes=false;catchUp=0;
@@ -357,13 +355,13 @@ public:
         if(!on){
             cancelScene();
             if(queued<0)queued=0;
-            punches=rolls=0;lastClick=lastWheel=lastShake=noLaugh;
+            punches=0;lastClick=lastShake=noLaugh;
         }
     }
     void night(bool dark){lateNight=dark;}
     void playExtra(int id){
         if(id==scenes::Stretch){perform(stretchAction);return;}
-        if(extraPack&&id>=scenes::QuickStop&&id<=scenes::LongGlance)queued=-id;
+        if(extraPack&&id>=scenes::QuickStop&&id<=scenes::LongGlance&&scenes::clips[id].count)queued=-id;
     }
     void middle(Ms now){
         if(!extraPack||dragging||held)return;
@@ -422,7 +420,6 @@ public:
                 std::abs(mx-downX)<=12&&std::abs(my-downY)<=12;
             punches=next?std::min(punches+1,6):int(left);
             lastClick=left?now:noLaugh;pressedAt=now;
-            rolls=0;
         }
         if(left){
             if(!down&&dragging){
@@ -463,11 +460,6 @@ public:
         activity(now);cancelScene();punches=0;
         const int sign=delta>0?1:-1;
         const double amount=std::min(4.,std::abs(double(delta))/120.);
-        if(extraPack){
-            if(scroll!=sign||now<lastWheel||now-lastWheel>190)rolls=0;
-            rolls=std::min(rolls+std::max(1,int(amount)),4);
-            lastWheel=now;
-        }
         if(scroll!=sign||now>=release+156){
             scrollStart=standUp(now,true);scroll=sign;intensity=amount;
             release=scrollStart+265;
@@ -476,7 +468,6 @@ public:
             release=std::max(release,now+110);
         }
         until=0;recover=0;raised=0;
-        if(rolls>=3)release=std::max(release,now+520);
     }
     View frame(Ms now,int mx,int my,int size,Rect bounds,bool /*eco*/){
         if(pendingWheel&&now>=wheelDue){
@@ -492,16 +483,11 @@ public:
             // A long clip returns to Idle before the first seated key.
             if(now-active>=3000){active=now-3000;checked=true;}
         }
-        if(extraPack&&scroll&&rolls>=3&&now>=release){
-            play(scenes::WheelSprint,now,scenes::clips[scenes::WheelSprint].find(Arc2));
-            rolls=0;
-        }
         if(show.id&&(dx||dy)){
             const bool slight=std::hypot(double(mx-anchorX),double(my-anchorY))<=std::max(7.,size*.22);
             const bool committed=show.id==scenes::ShakeAgain||show.id==scenes::HeavyPunch||
                 show.id==scenes::DoublePunch||show.id==scenes::CrossArms||
-                (show.id==scenes::Circles&&show.elapsed(now)<420)||
-                (show.id==scenes::LeapAfter&&show.elapsed(now)<540);
+                (show.id==scenes::Circles&&show.elapsed(now)<420);
             if(!committed&&!((show.preview||show.id==scenes::WakeSlowly)&&slight))show={};
         }
         int signal=0;
@@ -526,7 +512,7 @@ public:
                 &&now<(show.preview?show.end():stretchAt!=noLaugh?stretchAt+stretchLength:
                         laughAt!=noLaugh?laughAt+laughDuration():heardAt!=noLaugh?heardAt+2700:glanceAt+1240);
             if(extraPack&&!held&&!show.id&&pose==Sleep&&now-active>=60000&&
-               !scroll&&now>=until&&!queued&&signal!=scenes::LeapAfter){
+               !scroll&&now>=until&&!queued){
                 anchorX=mx;anchorY=my;
                 play(scenes::WakeSlowly,now,scenes::clips[scenes::WakeSlowly].find(Sleep)+1);
                 signal=0;
@@ -573,13 +559,13 @@ public:
             if(signal==scenes::QuickStop)play(signal,now,scenes::clips[signal].find(ExtraBrake));
             else if(signal==scenes::Circles)play(signal,now,scenes::clips[signal].find(Stretch1));
             else if(signal==scenes::AtEdge)play(signal,now,scenes::clips[signal].find(Grab));
-            else if(signal==scenes::Corner||signal==scenes::LeapAfter)play(signal,now);
+            else if(signal==scenes::Corner)play(signal,now);
         }
         if(extraPack&&held&&!dragging&&now>=pressedAt+chargeDelay&&now>=until&&!scroll){
             show={};stepUntil=0;
         }
         if(queued){
-            cancelScene();punches=rolls=0;
+            cancelScene();punches=0;
             // Choosing a tray command often leaves the pointer in a corner.
             // Do not follow the selected action with an unsolicited peek.
             waitForMove=true;
@@ -647,10 +633,6 @@ public:
         const double palm=expanded?.078*load:pushing?.062*effort:0.;
         double ax=mx+offset*side,ay=my+size*(.30-palm+curve);
         if(eyes){ax=x;ay=y;stepUntil=0;}
-        if(show.id==scenes::LeapAfter&&!show.preview){
-            const double u=smooth((double(show.elapsed(now))-510)/480);
-            ax=surpriseX+(ax-surpriseX)*u;ay=surpriseY+(ay-surpriseY)*u;
-        }
         if(fresh){x=ax;y=ay;}
         else{
             // A shorter lag at high speed avoids a catch-up snap after a flick.
@@ -714,11 +696,6 @@ public:
                 const int i=desired==Grab?-1:desired>=Drive1?4+desired-Drive1:desired-Push1;
                 if(i>=0)rise=(contact[i]-40.)/144.+.46*std::sin(angle*pi/180.);
             }else if(walking)rise=.014*std::sin(pi*step);
-        }else if(scroll&&rolls>=3&&now>=scrollStart+175){
-            constexpr int run[]={Step1,Stride1,Step2,Stride2,Step3,Stride3,Step4,Stride4};
-            const auto phase=(now-scrollStart-175)/40;
-            desired=run[phase%8];
-            rise=.12+.022*std::sin((phase%8)*pi/4);
         }else if(scroll)desired=scrollPose(now,rise,slide,angle);
         else if(charging){
             const auto t=now-pressedAt-chargeDelay;
@@ -848,7 +825,6 @@ public:
             else if(pose>=ExtraGaze0&&pose<=ExtraGaze7)blend=58;
             else if(heavy)blend=54;
             else if(charging)blend=94;
-            else if(rolls>=3&&scroll&&gait(pose))blend=38;
             else if(expanded&&gait(prev)&&gait(pose))
                 blend=unsigned(std::clamp(.44/std::max(.001,pace),34.,78.));
             else if(expanded&&(pose==Tap||pose==Strike1||pose==Strike2))blend=36;

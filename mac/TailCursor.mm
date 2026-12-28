@@ -461,8 +461,10 @@ static int runSmokeCheck() {
             }
         }
     }
+    int extras=0;
+    for (int n=1;n<=pet::lastExtra;++n) if (pet::extraMenu[n]) ++extras;
     std::printf("PASS: %d PNGs, 4 sizes, %d menu actions, grounded stretch, shortcut validation\n",
-                pet::poseCount,tc::actionCount+pet::lastExtra);
+                pet::poseCount,tc::actionCount+extras);
     return 0;
 }
 
