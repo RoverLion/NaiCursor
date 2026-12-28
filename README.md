@@ -4,12 +4,14 @@
 
 ## 下载
 
-| 系统 | 下载 v1.3.2 | 开始使用 |
+| 系统 | 下载安装包 v1.3.3 | 安装位置 |
 | --- | --- | --- |
-| Windows 10（1703 及以上）或 Windows 11 | [x64 免安装版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.2/TailCursor-Windows-x64.zip) | 完整解压，双击 `TailCursor.exe` |
-| macOS 11 及以上 | [Apple 芯片与 Intel 通用版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.2/TailCursor-macOS-universal.zip) | 解压后将 `TailCursor.app` 拖到「应用程序」并打开 |
+| Windows 10（1703 及以上）或 Windows 11 | [Windows x64 安装包](https://github.com/RoverLion/TailCursor/releases/download/v1.3.3/TailCursor-Windows-Setup.exe) | 双击后点「一键安装」，默认装到 `%LOCALAPPDATA%\Programs\TailCursor`。点「浏览」可另选文件夹。 |
+| macOS 11 及以上 | [Mac 安装镜像，支持 Apple 芯片和 Intel](https://github.com/RoverLion/TailCursor/releases/download/v1.3.3/TailCursor-macOS-Setup.dmg) | 打开镜像，双击「安装奶蛙小精灵」，点「安装」。默认装到 `~/Applications`，点「更改位置…」可另选文件夹。 |
 
-更新前请先退出旧版。Mac 版尚未通过 Apple 公证，首次打开时系统可能会拦截，请保留系统安全设置。
+更新前请先退出旧版，安装到原位置。Windows 会记住上次选择的目录，更换位置前请先卸载。Windows 安装包未签名，Mac 版尚未通过 Apple 公证，首次打开时系统可能会拦截。
+
+也可下载免安装版。[Windows ZIP](https://github.com/RoverLion/TailCursor/releases/download/v1.3.3/TailCursor-Windows-x64.zip) 完整解压后打开 `TailCursor.exe`。[Mac ZIP](https://github.com/RoverLion/TailCursor/releases/download/v1.3.3/TailCursor-macOS-universal.zip) 解压后打开 `TailCursor.app`。
 
 ## 怎么用
 
