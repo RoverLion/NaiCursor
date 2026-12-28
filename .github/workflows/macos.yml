@@ -25,6 +25,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TailCursor-macOS
-          path: TailCursor-macOS-universal.zip
+          path: |
+            TailCursor-macOS-universal.zip
+            TailCursor-macOS-Setup.dmg
           if-no-files-found: error
           retention-days: 7

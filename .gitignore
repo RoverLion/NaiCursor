@@ -1,5 +1,7 @@
 /build/
 /*.zip
+/*.dmg
+/TailCursor-Windows-Setup.exe
 /art/*.dat
 /art/*.wav
 /dist/*.exe
