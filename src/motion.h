@@ -1,4 +1,5 @@
 #pragma once
+// TailCursor motion engine · Copyright (c) RoverLion
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

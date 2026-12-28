@@ -1,4 +1,5 @@
 #pragma once
+// TailCursor sprite lighting · Copyright (c) RoverLion
 #include "motion.h"
 #include <cstddef>
 

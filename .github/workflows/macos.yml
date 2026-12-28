@@ -5,6 +5,8 @@ on:
     paths:
       - 'mac/**'
       - 'src/motion.h'
+      - 'src/origin.h'
+      - 'tools/check_origin.py'
       - 'src/lighting.h'
       - 'src/pose_names.h'
       - 'dist/Characters/Nailoong/**'
@@ -22,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Build, sign locally and run smoke tests
         run: bash mac/build.sh
+      - name: 核对主程序中的项目来源标记
+        run: python3 tools/check_origin.py build/mac/TailCursor.app
       - uses: actions/upload-artifact@v4
         with:
           name: TailCursor-macOS

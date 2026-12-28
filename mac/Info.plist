@@ -3,6 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.roverlion.tailcursor</string>
+    <key>NSHumanReadableCopyright</key><string>TailCursor software © RoverLion</string>
+    <key>TailCursorSource</key><string>https://github.com/RoverLion/TailCursor</string>
     <key>CFBundleDisplayName</key><string>奶蛙小精灵（鼠标伴侣）</string>
     <key>CFBundleName</key><string>奶蛙小精灵</string>
     <key>CFBundleExecutable</key><string>TailCursor</string>

@@ -12,6 +12,7 @@
 #include "sprites.h"
 #include "motion.h"
 #include "frame_clock.h"
+#include "origin.h"
 #include "volume.h"
 #include "hotkeys.h"
 
