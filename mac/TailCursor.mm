@@ -2,6 +2,7 @@
 #import "Settings.h"
 #import "Volume.h"
 #include "../src/origin.h"
+#include "../src/stretch_check.h"
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -13,6 +14,7 @@ inline pet::Ms now() {return pet::Ms(seconds()*1000);}
 inline int pixel(CGFloat n) {return int(std::lround(n));}
 enum Command { Pause=1, Eco, Sound, VolumeOn, Call, Open, Reload, Settings, Quit,
                Choose, Size=20, Action=30 };
+static_assert(pet::Motion::stretchAction==actionCount); // Menu only, after the four shortcuts.
 inline NSString *title(NSString *pack) {
     return [pack isEqualToString:@"Nailoong"] ? @"奶蛙" : pack;
 }
@@ -218,6 +220,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
         case 1:return _sprites->has(pet::Grin,pet::LaughFold)&&_sprites->has(pet::Slap,pet::Side);
         case 2:return _sprites->has(pet::Hear1,pet::Hear4);
         case 3:return _sprites->has(pet::Idle,pet::Arc2);
+        case pet::Motion::stretchAction:return _sprites->has(pet::Stretch1,pet::Stretch13);
     }
     return NO;
 }
@@ -275,6 +278,8 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
         if (key.length) title=[NSString stringWithFormat:@"%@     %@",title,key];
         [self add:menu title:title command:tc::Action+i check:NO].enabled=[self canPlay:i];
     }
+    [self add:menu title:@"伸懒腰揉眼睛" command:tc::Action+pet::Motion::stretchAction check:NO]
+        .enabled=[self canPlay:pet::Motion::stretchAction];
     [self add:menu title:@"动画快捷键…" command:tc::Settings check:NO];
     [menu addItem:NSMenuItem.separatorItem];
     [self add:menu title:@"退出" command:tc::Quit check:NO];
@@ -374,6 +379,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
 
 // No global hooks, audio device or graphical session are needed for CI.
 static int runSmokeCheck() {
+    if (!pet::checkStretch()) return 10;
     tc::Bindings keys=tc::defaults;
     if (tc::conflict(keys)!=-1 || tc::modLabels().count!=tc::modCount) return 1;
     keys[2]=keys[0];
@@ -385,24 +391,31 @@ static int runSmokeCheck() {
         if (!sprites.load(tc::builtIn(),size) || !sprites.complete()) return 4;
         pet::Motion m;
         sprites.configure(m);
-        for (int i=0;i<tc::actionCount;++i) {
+        for (int i=0;i<=pet::Motion::stretchAction;++i) {
             m.reset();
-            m.frame(0,400,400,size,{0,0,1024,768},false);
+            const auto start=m.frame(0,400,400,size,{0,0,1024,768},false);
             m.perform(i);
             bool played=false;
+            std::array<bool,pet::Stretch13-pet::Stretch1+1> reached{};
             for (int t=16;t<6200;t+=16) {
                 auto v=m.frame(t,400,400,size,{0,0,1024,768},false);
                 if (v.pose<0 || v.pose>=int(pet::poseCount)) return 5;
                 played|=t<2000 && v.pose!=pet::Idle;
+                if (i==pet::Motion::stretchAction && t<=5000) {
+                    if (v.x!=start.x || v.y!=start.y || v.angle!=start.angle || v.mirror!=start.mirror) return 8;
+                    if (v.pose>=pet::Stretch1 && v.pose<=pet::Stretch13) reached[v.pose-pet::Stretch1]=true;
+                }
                 if (!sprites.changed(v)) continue;
                 CGImageRef image=sprites.render(v);
                 if (!image) return 6;
                 CGImageRelease(image);
             }
             if (!played) return 7;
+            if (i==pet::Motion::stretchAction && std::find(reached.begin(),reached.end(),false)!=reached.end())
+                return 9;
         }
     }
-    std::printf("PASS: %d PNGs, 4 sizes, 4 actions, shortcut validation\n",int(pet::poseCount));
+    std::printf("PASS: %d PNGs, 4 sizes, 5 actions, grounded stretch, shortcut validation\n",int(pet::poseCount));
     return 0;
 }
 

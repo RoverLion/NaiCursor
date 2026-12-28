@@ -24,8 +24,10 @@ enum Pose { Idle, Step1, Step2, Step3, Step4, Tap, Grab, Call, Sit, Sleep, Dizzy
             Strike1,Strike2,
             Arc1,Arc2,Return1,Return2,Return3,Return4,
             SitUp1,SitUp2,SitUp3,SitUp4,Bob1,Bob2,Bob3,Bob4,Bob5,Bob6,
-            Lower1,Lower2,Lower3,Lower4,Reach1,Reach2,Reach3,Reach4,Doze1,Doze2,Doze3,Doze4 };
-static_assert(Doze4+1==poseCount);
+            Lower1,Lower2,Lower3,Lower4,Reach1,Reach2,Reach3,Reach4,Doze1,Doze2,Doze3,Doze4,
+            Stretch1,Stretch2,Stretch3,Stretch4,Stretch5,Stretch6,Stretch7,
+            Stretch8,Stretch9,Stretch10,Stretch11,Stretch12,Stretch13 };
+static_assert(Stretch13+1==poseCount);
 struct Rect { int l,t,r,b; };
 struct View {
     static constexpr unsigned Animate=1;
@@ -43,6 +45,9 @@ class Motion {
     static constexpr int gestureLength=2120;
     Ms laughDuration() const {return transitions?5750:5000;}
     static constexpr Ms noLaugh=~Ms(0);
+    static constexpr Ms workHour=60*60*1000;
+    Ms lastInput=noLaugh,workMs=0,stretchAt=noLaugh;
+    bool stretchPack=false;
     std::minstd_rand rng{1};
     bool laughPack=false,lookPack=false,checked=false;
     bool guardPack=false,restPack=false,hearPack=false,arms=false;
@@ -103,7 +108,19 @@ class Motion {
         }
     }
     void activity(Ms now){
-        active=now;checked=false;laughAt=glanceAt=heardAt=noLaugh;manual=false;
+        active=now;checked=false;laughAt=glanceAt=heardAt=stretchAt=noLaugh;manual=false;
+    }
+    // Use the input events already delivered by the two clients. Pauses,
+    // suspended sessions and long gaps must not count as time at the mouse.
+    void mouseWork(Ms now){
+        if(!stretchPack)return;
+        if(now>=lastInput && now-lastInput<60000)
+            workMs=std::min(workHour,workMs+(now-lastInput));
+        lastInput=now;
+    }
+    void startStretch(Ms ready){
+        stretchAt=ready;
+        workMs=0;lastInput=noLaugh;
     }
     // A stroke must reverse through at least 120 degrees. Sub-threshold
     // vibrations, circular motion, drags and slow changes of direction do not count.
@@ -209,6 +226,21 @@ class Motion {
     // Deadlines relative to the start of each action. Keep the initial bend
     // slow, transfer weight faster, then ease into the seated / prone holds.
     struct RestKey { int frame; unsigned end; };
+    // The wrists reach both eyelids at Stretch10 and stay in contact
+    // through two passes. Frame deadlines keep the cadence independent of Hz.
+    struct StretchKey { int frame; unsigned end, fade; };
+    static constexpr Ms stretchLength=4400;
+    static constexpr StretchKey stretchKeys[]={
+        {Stretch1,120,100},{Stretch2,260,110},{Stretch3,380,100},
+        {Stretch4,520,120},{Stretch5,640,110},{Stretch6,800,110},
+        {Stretch7,1740,140},{Stretch6,1920,150},{Stretch5,2060,120},
+        {Stretch8,2200,120},{Stretch9,2320,110},{Stretch10,2460,105},
+        {Stretch11,2580,120},{Stretch12,2730,135},{Stretch13,2870,130},
+        {Stretch10,3000,120},{Stretch11,3120,120},{Stretch12,3270,135},
+        {Stretch13,3410,130},{Stretch10,3560,120},{Stretch9,3680,110},
+        {Stretch8,3800,105},{Stretch3,3930,110},{Stretch2,4050,100},
+        {Stretch1,4160,95},{Idle,stretchLength,120}
+    };
     static constexpr int seated=7, asleep=16;
     static constexpr RestKey restKeys[]={
         {Idle,0},{Sit1,135},{Sit2,247},{Lower1,345},{Lower2,434},
@@ -282,11 +314,22 @@ class Motion {
         return tail<110?Slide:Land;
     }
 public:
+    static constexpr int stretchAction=4;
     void reset(){
+        const bool stretch=stretchPack;
+        const auto worked=workMs;
         auto saved=rng;bool laughs=laughPack,looks=lookPack;
         bool guard=guardPack,rest=restPack,hear=hearPack,useArms=arms,full=expanded,extra=transitions,fine=detailedRest;
         *this=Motion{};rng=saved;setIdlePacks(laughs,looks);setExtras(guard,rest,hear);setArms(useArms);
         setExpanded(full,extra,fine);
+        stretchPack=stretch;workMs=worked;
+    }
+    void enableStretch(bool enabled){
+        stretchPack=enabled;
+        if(!enabled){
+            lastInput=stretchAt=noLaugh;workMs=0;
+            if(queued==Stretch1)queued=0;
+        }
     }
     void seed(unsigned value){rng.seed(value);}
     void setExtras(bool guard,bool rest,bool hear){guardPack=guard;restPack=rest;hearPack=hear;}
@@ -298,6 +341,7 @@ public:
         if(index==0||index==1)preview(index==1);
         else if(index==2)listen();
         else if(index==3&&expanded&&!(effect==Finger1&&before<until))queued=Finger1;
+        else if(index==stretchAction&&stretchPack)queued=Stretch1;
     }
     void listen(){if(hearPack)queued=Hear1;}
     void setIdlePacks(bool laughs,bool looks){
@@ -322,6 +366,7 @@ public:
         raised=0;effect=which;began=ready;until=ready+duration;
     }
     void click(Ms now,bool left,bool down,int mx,int my){
+        mouseWork(now);
         if(left){
             if(!down&&dragging){
                 if(effect!=Call||now>=until){until=0;recover=now+(expanded?168:95);}
@@ -335,6 +380,7 @@ public:
     }
     void wheel(Ms now,int delta){
         if(!delta||dragging)return;
+        mouseWork(now);
         // A wheel over a system mixer triggers both raw input and Core Audio.
         // Allow the matching volume event to arrive before lowering the arms.
         if(arms&&effect==Call&&now<until){
@@ -365,8 +411,10 @@ public:
         const double travel=std::hypot(double(dx),double(dy));
         if(fresh)activity(now);
         else if(dx||dy){
+            mouseWork(now);
             const bool previewJitter=manual&&std::hypot(double(mx-anchorX),double(my-anchorY))<=std::max(7.,size*.22)
-                &&now<(laughAt!=noLaugh?laughAt+laughDuration():heardAt!=noLaugh?heardAt+2700:glanceAt+1240);
+                &&now<(stretchAt!=noLaugh?stretchAt+stretchLength:
+                        laughAt!=noLaugh?laughAt+laughDuration():heardAt!=noLaugh?heardAt+2700:glanceAt+1240);
             if(!previewJitter&&restPack&&!wakeStage&&now>=until&&!scroll&&restIndex(pose)>0){
                 standUp(now,false);
             }else if(!restPack&&now-active>=12000&&now>=until&&!scroll)action(now,Jump,420);
@@ -412,6 +460,7 @@ public:
             if(queued==Finger1)action(now,Finger1,gestureLength);
             else if(queued==Grin)laughAt=ready;
             else if(queued==Hear1)heardAt=ready;
+            else if(queued==Stretch1)startStretch(ready);
             else {holdAt=ready;glanceAt=ready+400;}
             manual=queued!=Finger1;checked=manual;queued=0;
             anchorX=mx;anchorY=my;
@@ -422,7 +471,8 @@ public:
             checked=true;
             const int roll=std::uniform_int_distribution<int>(0,9)(rng);
             if(age<3300){
-                if(laughPack&&roll==0)laughAt=now;
+                if(stretchPack&&workMs>=workHour)startStretch(now);
+                else if(laughPack&&roll==0)laughAt=now;
                 else if(hearPack&&roll>=4&&roll<=5)heardAt=now;
                 else if(lookPack&&roll<=5){
                     holdAt=now;
@@ -431,6 +481,8 @@ public:
             }
         }
         const bool laughing=now>=laughAt && now-laughAt<laughDuration();
+        const bool stretching=now>=stretchAt && now-stretchAt<stretchLength;
+        unsigned stretchWait=0;
         const Ms hearLength=expanded?2700:2400;
         const bool hearing=now>=heardAt && now-heardAt<hearLength;
         const bool standing=glanceAt!=noLaugh&&age<11000;
@@ -556,6 +608,20 @@ public:
             }else if(effect==Call)rise=std::sin(u*pi)*.105;
             if(effect==Dizzy)angle=14*std::sin(u*6*pi)*(1-u);
         }else if(now<recover)desired=!expanded||recover-now>100?Grab:recover-now>50?Strike2:Strike1;
+        else if(stretching){
+            const auto elapsed=unsigned(now-stretchAt);
+            unsigned start=0;
+            for(const auto& key:stretchKeys){
+                if(elapsed<key.end){
+                    desired=key.frame;
+                    restMix=smooth(double(elapsed-start)/key.fade);
+                    // A held stretch can sleep on the existing one-shot timer.
+                    stretchWait=elapsed-start<key.fade?View::Animate:key.end-elapsed;
+                    break;
+                }
+                start=key.end;
+            }
+        }
         else if(laughing){
             desired=laughPose(now-laughAt,angle);
             if(expanded){
@@ -591,7 +657,8 @@ public:
                 if(desired==Sleep)opacity=190;
             }
         }else if(!held&&(age>=3000||heardAt!=noLaugh)){
-            const Ms start=glanceAt!=noLaugh?11000:(heardAt!=noLaugh?heardAt-active+hearLength:3000);
+            const Ms start=stretchAt!=noLaugh?stretchAt-active+stretchLength:
+                glanceAt!=noLaugh?11000:(heardAt!=noLaugh?heardAt-active+hearLength:3000);
             const bool sittingDown=restPack&&laughAt==noLaugh&&age>=start;
             if(sittingDown&&detailedRest)desired=descend(age-start,false);
             else{
@@ -646,6 +713,7 @@ public:
         if(settling||load!=(expanded&&pushing?1.:0.)||turning||scroll||pendingWheel||special||walking||laughing||looking||hearing||resting||
            (expanded&&pushing&&now-gripAt<52)||
            returning||wakeStage||now<recover||mix!=255||(standing&&pose>=Hold1))delay=View::Animate;
+        else if(stretchWait)delay=stretchWait;
         else if(standing&&now<glanceAt)delay=static_cast<unsigned>(glanceAt-now);
         else if(standing)delay=static_cast<unsigned>((arms?10750:11000)-age);
         else if(!held&&age<3000)delay=static_cast<unsigned>(3000-age);

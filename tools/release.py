@@ -13,9 +13,17 @@ cli.add_argument("--installer", action="store_true", help="Also compile Windows 
 args = cli.parse_args()
 dist = root / "dist"
 files = [dist/"使用说明.txt",dist/"chirp.wav"]
-manifest=(root/"src"/"pose_names.h").read_text(encoding="utf-8")
-names=re.findall(r'"([a-z0-9]+\.png)"',manifest)
-assert len(set(names))==len(names)==124
+manifest = (root/"src"/"pose_names.h").read_text(encoding="utf-8")
+# Match the same files[] initializer used by the macOS --assets command.
+table = re.search(r'\bfiles\[\]\s*=\s*\{([^}]*)\}\s*;', manifest)
+if not table:
+    raise SystemExit("Missing files[] in src/pose_names.h")
+entries = [s.strip() for s in table[1].strip().removesuffix(",").split(",")]
+if not all(re.fullmatch(r'"[a-z0-9]+\.png"', s) for s in entries):
+    raise SystemExit("Invalid PNG name in src/pose_names.h")
+names = [s[1:-1] for s in entries]
+if names[0] != "idle.png" or len(set(names)) != len(names):
+    raise SystemExit("Expected idle.png first and unique entries in src/pose_names.h")
 files += [dist/"Characters"/"Nailoong"/name for name in names]
 exe = dist / "TailCursor.exe"
 

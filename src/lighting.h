@@ -12,8 +12,10 @@ struct Light { RGB mid, sun, cream; };
 // each render sequence. Share anchors across adjacent keys so shadows from
 // a moving arm or a folded torso cannot cause auto-exposure flicker.
 inline constexpr Light standing{{219,168,74},{232,194,94},{234,208,170}};
+// Idle through Jump and the stretch sequence already use the target palette.
+inline constexpr bool needsCorrection(int pose){return pose>Jump && pose<=Doze4;}
 inline constexpr Light source(int pose){
-    if(pose<=Jump || pose>Doze4)return standing;
+    if(!needsCorrection(pose))return standing;
     if(pose==Crouch)return {{205,160,78},{226,191,109},{213,186,152}};
     if(pose<=Land)return {{210,162,80},{228,189,106},{229,203,175}};
     if(pose<=Push4)return {{212,165,82},{229,192,108},{216,189,154}};
@@ -48,7 +50,7 @@ inline float ramp(float v){
 // Only at texture load, before blending, mirroring or rotating. The first
 // atlas already has the lighting of Idle. Keep its decoded pixels untouched.
 inline void lightPose(int pose,unsigned char* bgra,std::size_t pixelCount){
-    if(pose<=Jump || pose>Doze4)return;
+    if(!lighting::needsCorrection(pose))return;
     using namespace lighting;
     const Light src=source(pose);
     const float range=1.f/(src.sun.g-src.mid.g);

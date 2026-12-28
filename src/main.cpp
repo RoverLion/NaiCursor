@@ -26,7 +26,9 @@ constexpr UINT TRAY=WM_APP+1,VOLUME=WM_APP+2,WAKE=WM_APP+3;
 constexpr UINT_PTR RETRY_TRAY=18;
 constexpr wchar_t APP[]=L"奶蛙小精灵（鼠标伴侣）", CLASSNAME[]=L"TailCursor.Controller.1";
 enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,SHORTCUTS,ANIMATION,
+                  STRETCH=ANIMATION+Motion::stretchAction,
                   SMALL=20,MEDIUM,LARGE,XLARGE_PET,FIRST=100 };
+static_assert(STRETCH>=ANIMATION+AnimationHotkeys::count && STRETCH<SMALL);
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
     DWORD a=GetFileAttributesW(file.c_str());
@@ -135,6 +137,7 @@ class Companion {
         motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),available[2]);
         motion.setArms(sprites.has(Cheer1,Hold4));
         motion.setExpanded(available[3],sprites.has(Return1,Bob6),sprites.has(Lower1,Doze4));
+        motion.enableStretch(sprites.has(Stretch1,Stretch13));
         if(raw&&!testing&&!liveTest&&available!=previous)hotkeys.start(owner,available);
         dirty=true;
         return true;
@@ -301,6 +304,10 @@ class Companion {
             if(!paused&&!inMenu&&available[i]){motion.perform(i);wake();}
             return true;
         }
+        if(id==STRETCH){
+            if(!paused&&!inMenu&&sprites.has(Stretch1,Stretch13)){motion.perform(Motion::stretchAction);wake();}
+            return true;
+        }
         bool ok=true;
         if(id==ECO)eco=!eco;
         else if(id==SOUND){sound=!sound;if(sound)react(true);else stopSound();}
@@ -346,6 +353,8 @@ class Companion {
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         for(int i=0;i<AnimationHotkeys::count;++i)if(available[i])
             AppendMenuW(m,paused?MF_GRAYED:MF_STRING,ANIMATION+i,hotkeys.menuLabel(i,paused).c_str());
+        if(sprites.has(Stretch1,Stretch13))
+            AppendMenuW(m,paused?MF_GRAYED:MF_STRING,STRETCH,L"伸懒腰揉眼睛");
         AppendMenuW(m,MF_STRING,SHORTCUTS,L"动画快捷键…");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         AppendMenuW(m,MF_STRING,QUIT,L"退出");
