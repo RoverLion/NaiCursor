@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include "pose_names.h"
+#include "lighting.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -182,7 +183,7 @@ class Sprites {
     }
 
 public:
-    bool load(const std::wstring& folder, int px) {
+    bool load(const std::wstring& folder, int px, bool builtIn) {
         if (px < 1 || px > 1024) return false;
         try {
             Ptr<IWICImagingFactory> factory;
@@ -192,8 +193,12 @@ public:
             for (size_t i = 0; i < candidate->frames.size(); ++i) {
                 const char* name=pet::files[i];
                 const std::wstring filename(name,name+std::char_traits<char>::length(name));
-                if (!decode(factory.Get(), folder + L"\\" + filename, px, candidate->frames[i])
-                    && i == 0) return false;
+                auto& frame=candidate->frames[i];
+                if (!decode(factory.Get(), folder + L"\\" + filename, px, frame)) {
+                    if (i == 0) return false;
+                } else if (builtIn) {
+                    pet::lightPose(int(i),reinterpret_cast<unsigned char*>(frame.data()),frame.size());
+                }
             }
             if (!candidate->allocate(px)) return false;
             current.swap(candidate);

@@ -5,6 +5,7 @@ on:
     paths:
       - 'mac/**'
       - 'src/motion.h'
+      - 'src/lighting.h'
       - 'src/pose_names.h'
       - 'dist/Characters/Nailoong/**'
       - 'dist/chirp.wav'

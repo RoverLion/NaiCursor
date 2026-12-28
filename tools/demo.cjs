@@ -2,9 +2,7 @@ const sharp=require('sharp'), fs=require('node:fs');
 const w=560,h=232,side=88,frameMs=20;
 const rgba={width:w,height:h,channels:4};
 const sprite={width:side,height:side,channels:4};
-const manifest=fs.readFileSync('src/pose_names.h','utf8');
-const names=Array.from(manifest.matchAll(/"([^"]+\.png)"/g),match=>match[1]);
-if(names[0]!=='idle.png')throw new Error('Missing pose manifest');
+const {names,loadFrames}=require('./lighting.cjs');
 const labels=['跟随鼠标','连续出拳','拖动 · 蹬地向前推','上滚 · 跃起','连续上滚 · 腾空',
               '下滚 · 坐滑','连续下滚 · 滑行','右键 · 起手式','连续调节音量','快速摇晃 · 竖中指',
               '坐下休息','进入梦乡','起身','惊鸿一瞥','捧腹大笑','听到了，听到了',
@@ -36,14 +34,6 @@ function padTurn({input,raw:{width,height}}){
     for(let row=0;row<height;row++)
         input.copy(out,((row+y)*turnSize+x)*4,row*width*4,(row+1)*width*4);
     return out;
-}
-async function loadFrames(){
-    const root='dist/Characters/Nailoong/';
-    const frames=[];
-    for(const name of names){
-        frames.push(await sharp(root+name).resize(side,side,{fit:'contain',background:'#00000000'}).ensureAlpha().raw().toBuffer());
-    }
-    return frames;
 }
 function scrollCue(dir,repeated,pulse){
     const path='M5 14L12 7L19 14'+(repeated?' M5 22L12 15L19 22':'');
@@ -142,7 +132,7 @@ async function render({file,frames,delays,samples},pictures,poses,bg,titles,pane
     }
 }
 async function demo(){
-    const poses=await loadFrames(),titles=[],panels=[];
+    const poses=await loadFrames(side),titles=[],panels=[];
     const bg=await sharp(background).ensureAlpha().raw().toBuffer();
     const font=process.platform==='win32'
         ?{font:'Microsoft YaHei Bold 15',fontfile:'C:/Windows/Fonts/msyhbd.ttc'}

@@ -1,12 +1,36 @@
 #include <cstdio>
-#include "../src/motion.h"
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+#include "../src/lighting.h"
 using namespace pet;
+
+// Feed the preview renderer the same premultiplied textures as the client.
+static int lightFrames(int side){
+    if(side<=0||side>1024)return 2;
+#ifdef _WIN32
+    _setmode(_fileno(stdin),_O_BINARY);
+    _setmode(_fileno(stdout),_O_BINARY);
+#endif
+    std::vector<unsigned char> frame(4*side*side);
+    for(int pose=0;pose<poseCount;++pose){
+        if(std::fread(frame.data(),1,frame.size(),stdin)!=frame.size())return 3;
+        lightPose(pose,frame.data(),frame.size()/4);
+        if(std::fwrite(frame.data(),1,frame.size(),stdout)!=frame.size())return 4;
+    }
+    return 0;
+}
 
 // Use the app's Motion logic for both input gestures and idle previews.
 enum Scene { Follow, Clicks, Drag, Up, RepeatUp, Down, RepeatDown, Right,
              Volume, Shake, Rest, Nap, Wake, Look, BellyLaugh, Hear,
              TakeHold, Steady, Reverse, Resume, LetGo };
-int main(){
+int main(int argc,char** argv){
+    if(argc==3&&!std::strcmp(argv[1],"--light"))return lightFrames(std::atoi(argv[2]));
     Motion m;
     m.setArms(true);
     m.setExpanded(true);

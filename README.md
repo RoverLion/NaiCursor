@@ -4,10 +4,10 @@
 
 ## 下载
 
-| 系统 | 下载 v1.3.1 | 开始使用 |
+| 系统 | 下载 v1.3.2 | 开始使用 |
 | --- | --- | --- |
-| Windows 10（1703 及以上）或 Windows 11 | [x64 免安装版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.1/TailCursor-Windows-x64.zip) | 完整解压，双击 `TailCursor.exe` |
-| macOS 11 及以上 | [Apple 芯片与 Intel 通用版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.1/TailCursor-macOS-universal.zip) | 解压后将 `TailCursor.app` 拖到「应用程序」并打开 |
+| Windows 10（1703 及以上）或 Windows 11 | [x64 免安装版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.2/TailCursor-Windows-x64.zip) | 完整解压，双击 `TailCursor.exe` |
+| macOS 11 及以上 | [Apple 芯片与 Intel 通用版](https://github.com/RoverLion/TailCursor/releases/download/v1.3.2/TailCursor-macOS-universal.zip) | 解压后将 `TailCursor.app` 拖到「应用程序」并打开 |
 
 更新前请先退出旧版。Mac 版尚未通过 Apple 公证，首次打开时系统可能会拦截，请保留系统安全设置。
 

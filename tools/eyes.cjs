@@ -1,10 +1,11 @@
 const sharp=require('sharp');
-const dir='dist/Characters/Nailoong/';
+const {names,loadFrames}=require('./lighting.cjs');
 async function check(){
-    const read=name=>sharp(dir+name+'.png').ensureAlpha().raw().toBuffer();
-    const base=await read('hold4'),frames=[base];
+    const poses=await loadFrames(144);
+    const read=name=>poses[names.indexOf(name+'.png')];
+    const base=read('hold4'),frames=[base];
     for(let i=1;i<=4;++i){
-        const frame=await read('look'+i); let changed=0;
+        const frame=read('look'+i); let changed=0;
         for(let j=0;j<frame.length;++j){
             if(frame[j]===base[j])continue;
             const x=(j>>2)%144,y=Math.floor(j/576);

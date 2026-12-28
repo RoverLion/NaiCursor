@@ -1,6 +1,7 @@
 #pragma once
 #include "../src/motion.h"
 #include "../src/pose_names.h"
+#include "../src/lighting.h"
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #include <array>
@@ -30,6 +31,26 @@ class Sprites {
     pet::View last{};
     bool ready=false;
     int span=0,side=0;
+    // Decode once into the renderer's premultiplied BGRA format. Drawing
+    // at native dimensions with an identity transform preserves orientation.
+    bool lightFrame(int pose) {
+        auto &frame=frames[pose];
+        const size_t w=CGImageGetWidth(frame),h=CGImageGetHeight(frame);
+        auto bitmap=CGBitmapContextCreate(nullptr,w,h,8,w*4,CGBitmapContextGetColorSpace(context),
+                                          CGBitmapContextGetBitmapInfo(context));
+        if (!bitmap) return false;
+        CGContextSetBlendMode(bitmap,kCGBlendModeCopy);
+        CGContextDrawImage(bitmap,CGRectMake(0,0,w,h),frame);
+        CGContextFlush(bitmap);
+        auto bgra=static_cast<unsigned char *>(CGBitmapContextGetData(bitmap));
+        pet::lightPose(pose,bgra,w*h);
+        auto lit=CGBitmapContextCreateImage(bitmap);
+        CGContextRelease(bitmap);
+        if (!lit) return false;
+        CGImageRelease(frame);
+        frame=lit;
+        return true;
+    }
     int resolve(int pose) const {
         if (pose<0 || pose>=int(frames.size())) return 0;
         if (frames[pose]) return pose;
@@ -68,6 +89,14 @@ public:
         if (!folder.length) return false;
         side=size*2;
         span=side*3/2;
+        pixels.resize(span*span*4);
+        auto rgb=CGColorSpaceCreateDeviceRGB();
+        if (!rgb) return false;
+        context=CGBitmapContextCreate(pixels.data(),span,span,8,span*4,rgb,
+            CGBitmapInfo(kCGImageAlphaPremultipliedFirst)|kCGBitmapByteOrder32Little);
+        CGColorSpaceRelease(rgb);
+        if (!context) return false;
+        const bool calibrate=[folder isEqualToString:builtIn()];
         auto options=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
                        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(side),
                        (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES};
@@ -82,14 +111,10 @@ public:
                     CFRelease(image);
                 }
                 if (!i&&!frames[0]) return false;
+                if (calibrate && int(i)>pet::Jump && frames[i] && !lightFrame(int(i))) return false;
             }
         }
-        pixels.resize(span*span*4);
-        auto rgb=CGColorSpaceCreateDeviceRGB();
-        context=CGBitmapContextCreate(pixels.data(),span,span,8,span*4,rgb,
-            CGBitmapInfo(kCGImageAlphaPremultipliedFirst)|kCGBitmapByteOrder32Little);
-        CGColorSpaceRelease(rgb);
-        return context!=nullptr;
+        return true;
     }
     int extent() const {return span/2;}
     bool changed(const pet::View &v) const {

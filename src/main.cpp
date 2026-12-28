@@ -123,7 +123,7 @@ class Companion {
     }
     bool select(const wstring& name,UINT index,bool rescale=false){
         int px=std::clamp(MulDiv(sizes[index],int(dpi),96),24,256);
-        if(!sprites.load(library+L"\\"+name,px))return false;
+        if(!sprites.load(library+L"\\"+name,px,name==L"Nailoong"))return false;
         if(current!=name)stopSound();
         pixels=px; current=name; sizeIndex=index;
         if(!rescale)motion.reset();
