@@ -13,6 +13,9 @@ inline bool checkPointerGestures(){
     if(sample(32,401,502)!=5||g.gaze()!=2)return false;
     if(sample(212,401,502)||g.delay())return false;
     if(sample(228,420,502)||sample(244,449,502))return false;
+    // Landing jitter right after a fast move-away must not re-lock the body.
+    g.clear();sample(0,400);
+    if(sample(16,401)!=5||sample(32,460)||sample(48,461)||sample(64,460))return false;
     // A cursor jump resets tracking without starting a chase or brake scene.
     g.clear();sample(0,400);
     if(sample(16,1040)||sample(120,1040))return false;

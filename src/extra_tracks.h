@@ -154,7 +154,7 @@ inline constexpr Key kBellyPats[]={
 };
 inline constexpr Key kCaught[]={
     {ExtraGaze4,360,80},{ExtraGaze0,320,80},{Idle,180,80},{Hold1,140,100},{ExtraPick,760,120},
-    {ExtraPick,240,240,-2,-1,-2},{ExtraPick,360,200},{Hold1,80,60},{ExtraGaze4,560,80},{Idle,260,100},
+    {ExtraPick,240,240},{ExtraPick,360,200},{Hold1,80,60},{ExtraGaze4,560,80},{Idle,260,100},
 };
 inline constexpr Key kBalance[]={
     {Cheer1,100,100},{Cheer2,120,100},{ExtraOneleg,520,100},{ExtraOneleg,260,240,-5,-1,-4},

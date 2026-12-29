@@ -32,7 +32,7 @@ class Motion {
     bool extraPack=false,lateNight=false,lockedEyes=false,waitForMove=false;
     PointerGestures pointer;
     scenes::Playback show;
-    Ms pressedAt=0,lastClick=noLaugh,lastShake=noLaugh,catchUp=0;
+    Ms pressedAt=0,lastClick=noLaugh,lastShake=noLaugh;
     int punches=0;
     static constexpr unsigned chargeDelay=420;
     std::minstd_rand rng{1};
@@ -115,7 +115,7 @@ class Motion {
         laughAt=glanceAt=heardAt=stretchAt=noLaugh;
     }
     void cancelScene(){
-        show={};pointer.clear();lockedEyes=false;catchUp=0;
+        show={};pointer.clear();lockedEyes=false;
     }
     void chooseIdle(Ms now,int roll){
         if(stretchPack&&workMs>=workHour){startStretch(now);return;}
@@ -497,13 +497,13 @@ public:
         if(extraPack&&!queued&&!held&&!show.id&&!wakeStage&&now>=until&&!scroll&&!pendingWheel&&
            !watchingIdle)
             signal=pointer.update(now,mx,my,size,bounds.l,bounds.t,bounds.r,bounds.b);
-        const bool eyes=(signal==scenes::EyeFollow||signal==scenes::Reversals)&&restIndex(pose)==0;
+        const bool eyes=((signal==scenes::EyeFollow&&!pointer.orbitGaze())||signal==scenes::Reversals)&&restIndex(pose)==0;
         if(eyes&&!lockedEyes){
             x+=side*shift*size;y-=lift*size;
             lift=shift=lean=0;
-            turning=false;
+            turning=false;leg=0;stepUntil=0;
         }
-        if(lockedEyes&&!eyes)catchUp=now+180;
+        if(lockedEyes&&!eyes)leg=0;
         lockedEyes=eyes;
         if(fresh)activity(now);
         else if(dx||dy){
@@ -637,7 +637,6 @@ public:
         else{
             // A shorter lag at high speed avoids a catch-up snap after a flick.
             double tau=dragging?4.:(expanded?16.-9.*smooth(travel/dt/1.5):23.-12.*smooth(travel/dt/1.35));
-            if(now<catchUp&&!held)tau=48.;
             ease(x,ax,dt,tau,.35);ease(y,ay,dt,tau,.35);
         }
         fresh=false;
