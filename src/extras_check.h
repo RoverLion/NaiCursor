@@ -39,6 +39,11 @@ inline bool checkExtras(){
         }
         if(next!=track.count)return false;
     }
+    // Nose-pick discovery holds the body level; no upward/tilt key offsets.
+    for(int i=0;i<clips[Caught].count;++i){
+        const auto& key=clips[Caught].keys[i];
+        if(key.dx||key.dy||key.angle)return false;
+    }
     // Two taps, long hold and release, and a burst are separate paths.
     auto tap=[&](Ms t){m.click(t,true,true,600,500);at(t);m.click(t+40,true,false,600,500);at(t+40);};
     m.reset();at(0);tap(40);tap(190);
@@ -103,6 +108,41 @@ inline bool checkExtras(){
             if(!frozen)frozen=v.x;
             if(v.x!=frozen||v.angle||v.pose<ExtraGaze0||v.pose>ExtraGaze7)return false;
         }
+    }
+    // Drawing circles (even small or imperfect ones) moves the body with the
+    // cursor instead of parking it in a gaze hold before the two-lap dizzy cue.
+    for(int radius:{10,25,45}){
+        m.reset();
+        int lx=0,ly=0,hold=0,maxHold=0;
+        for(int t=0;t<=3000;t+=16){
+            const double a=tau*double(t)/800.;
+            const int px=600+int(std::lround(radius*std::cos(a)));
+            const int py=500+int(std::lround(radius*std::sin(a)));
+            const auto v=at(t,px,py);
+            if(t>=1200){
+                if(v.x==lx&&v.y==ly)hold+=16;else hold=0;
+                maxHold=std::max(maxHold,hold);
+            }
+            lx=v.x;ly=v.y;
+        }
+        if(maxHold>64)return false;
+    }
+    // Move slowly onto the body, flick away fast, then add landing jitter:
+    // the body must follow promptly instead of re-locking near its old spot.
+    m.reset();const auto parked=at(0,600,500);
+    int mx=600;
+    for(Ms t=16;t<=288;t+=16){--mx;at(t,mx);}
+    if(at(288,mx).x!=parked.x)return false;
+    for(int i=1;i<=5;++i){
+        mx+=(1050-582)/5;
+        const auto v=at(288+i*16,mx);
+        if(v.pose>=ExtraGaze0&&v.pose<=ExtraGaze7)return false;
+    }
+    for(Ms t=384;t<=700;t+=16){
+        mx=1050+((t/32)%2?2:-1);
+        const auto v=at(t,mx);
+        if(t<604&&(v.pose>=ExtraGaze0&&v.pose<=ExtraGaze7))return false;
+        if(t>=604&&std::hypot(double(v.x-mx),double(v.y-500))>60.)return false;
     }
     m.reset();int px=0,py=0;
     for(int t=0;t<=1680;t+=16){

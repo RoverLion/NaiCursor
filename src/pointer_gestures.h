@@ -32,10 +32,10 @@ class PointerGestures {
     Axis horizontal{},vertical{};
     Point extrema[4]{};
     int count=0,corner=0,sense=0,edge=0,eyes=0,look=0,minY=0,maxY=0;
-    bool ready=false,edgePlayed=false;
+    bool ready=false,edgePlayed=false,orbit=false;
     Time movement=0,previous=0,edgeSince=0,sweepStart=0,peakAt=0,turnAt=0;
     Time brakeAt=0,lookUntil=0,avoidBrake=0,fastUntil=0;
-    double runLength=0;
+    double runLength=0,lookPath=0;
     unsigned wake=0;
 
     static int direction(double dx,double dy){
@@ -52,7 +52,7 @@ class PointerGestures {
         horizontal={p,0};vertical={p,0};
         runOrigin=slowOrigin=sweep=p;
         minY=maxY=p.y;
-        count=look=0;runLength=0;brakeAt=0;
+        count=look=0;runLength=0;lookPath=0;brakeAt=0;
     }
     // A loop visits right, bottom, left, top (or the reverse). Keep only
     // those four extrema. A straight reversal or a change of winding resets
@@ -114,10 +114,11 @@ class PointerGestures {
 public:
     void clear(){*this=PointerGestures{};}
     int gaze() const{return eyes;} // Screen clockwise: 0 right, 2 down, 4 left, 6 up.
+    bool orbitGaze() const{return orbit;} // Circle tracking: report direction, never park body.
     unsigned delay() const{return wake;}
     int update(Time now,int x,int y,int size,int l,int top,int r,int b){
         Point p{x,y};
-        wake=0;
+        wake=0;orbit=false;
         if(!ready||now<previous){
             clear();begin(now,p);ready=true;last=p;previous=now;
         }
@@ -152,6 +153,10 @@ public:
                 Point tip=axis->peak;
                 axis->peak=p;
                 record(now,k,tip);
+                // Repeated axis reversals belong to circling/sweeps, not a
+                // stationary micro-movement gaze. Keep re-entry suppressed.
+                if(look==5){look=0;lookPath=0;lookUntil=0;}
+                fastUntil=std::max<Time>(fastUntil,now+380);
                 if(axis==&horizontal){
                     // Measure peak to peak. Waiting for the slack pixels on
                     // return must not turn a quick shake into a slow sweep.
@@ -173,16 +178,39 @@ public:
             if(circling==6){begin(now,p);return 6;}
             if(look==9&&(now-sweepStart>900||std::abs(y-sweep.y)>std::max(12,size/3)))look=0;
             if(circling){
-                look=5;lookUntil=now+180;
+                // Orbit progress is a transient direction hint. Do not store
+                // it in look=5, or partial circles lock the body like eye-follow.
+                orbit=true;look=0;lookUntil=0;brakeAt=0;
             }else if(look==9){
-                eyes=horizontal.direction>0?0:4;lookUntil=now+220;
+                const double speed=distance/std::clamp(double(gap),4.,50.);
+                // A decisive flick leaves the reversal pattern; do not keep
+                // the body parked by refreshing lookUntil on the way out.
+                if(speed>1.05&&distance>std::max(12.,size*.25)){
+                    look=0;fastUntil=now+420;slowOrigin=p;
+                }else{
+                    eyes=horizontal.direction>0?0:4;lookUntil=now+220;
+                }
             }else{
                 const double speed=distance/std::clamp(double(gap),4.,50.);
+                const double radius=std::max(24.,.62*size);
                 if(speed>.29&&distance>2){
-                    look=0;slowOrigin=p;fastUntil=now+100;
-                }else if(now>=fastUntil&&(speed<.19||distance<=2||look==5)){
+                    // Cooldown covers landing jitter so the body can catch up
+                    // to the cursor before slow eye-follow is allowed again.
+                    look=0;slowOrigin=p;fastUntil=now+420;
+                }else if(look==5){
+                    lookPath+=distance;
+                    const double drift=std::hypot(double(x-slowOrigin.x),double(y-slowOrigin.y));
+                    const bool curvingBack=lookPath>radius*1.1&&drift<lookPath*.55;
+                    if(drift>=radius||speed>.24||curvingBack){
+                        look=0;lookPath=0;slowOrigin=p;fastUntil=now+350;
+                    }else{
+                        if(gap>=180)slowOrigin=old;
+                        eyes=direction(dx,dy);lookUntil=now+180;
+                    }
+                }else if(now>=fastUntil&&speed<.19){
                     if(gap>=180)slowOrigin=old;
-                    if(std::hypot(double(x-slowOrigin.x),double(y-slowOrigin.y))<std::max(24.,.62*size)){
+                    if(std::hypot(double(x-slowOrigin.x),double(y-slowOrigin.y))<radius){
+                        if(look!=5)lookPath=0;
                         eyes=direction(dx,dy);look=5;lookUntil=now+180;
                     }else look=0;
                 }
@@ -205,6 +233,7 @@ public:
                 if(brake){begin(now,p);return 1;}
             }
         }
+        if(orbit)return 5;
         if(look)wait(lookUntil-now);
         return look;
     }
