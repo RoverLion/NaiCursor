@@ -29,7 +29,7 @@ constexpr wchar_t APP[]=L"奶蛙小精灵（鼠标伴侣）", CLASSNAME[]=L"Tail
 enum Cmd : UINT { PAUSE=1,SOUND,ENABLE_VOL,ECO,OPEN,REFRESH,QUIT,SHOW,SHORTCUTS,ANIMATION,
                   STRETCH=ANIMATION+Motion::stretchAction,
                   SMALL=20,MEDIUM,LARGE,XLARGE_PET,EXTRA=40,FIRST=100 };
-static_assert(STRETCH>=ANIMATION+AnimationHotkeys::count && STRETCH<SMALL);
+static_assert(STRETCH>=ANIMATION+4 && STRETCH<SMALL);
 static_assert(EXTRA>XLARGE_PET && EXTRA+lastExtra<FIRST);
 constexpr int sizes[]={36,52,72,96};
 static bool exists(const wstring& file) {
@@ -135,6 +135,15 @@ class Companion {
         const auto previous=available;
         available={sprites.has(Stare,Glance),sprites.has(Grin,LaughFold)&&sprites.has(Slap,Side),
                    sprites.has(Hear1,Hear4),sprites.has(Idle,Arc2)};
+        available[4]=sprites.has(Stretch1,Stretch13);
+        for(int i=5;i<pet::baseActions;++i)
+            available[i]=pet::hasAction(i)&&sprites.has(Idle,poseCount-1);
+        const int base=pet::baseActions;
+        available[base]=available[base+1]=available[base+2]=available[base+4]=available[base+5]=sprites.has(Idle,Arc2);
+        available[base+3]=sprites.has(Guard,Guard);
+        available[base+6]=sprites.has(Hear1,Hear4);
+        available[base+7]=available[base+8]=sprites.has(Sit1,Lie4);
+        available[base+9]=sprites.has(Idle,Idle);
         motion.setIdlePacks(available[1],available[0]);
         motion.setExtras(sprites.has(Guard,Guard),sprites.has(Sit1,Lie4),available[2]);
         motion.setArms(sprites.has(Cheer1,Hold4));
@@ -310,7 +319,7 @@ class Companion {
             if(result==IDOK&&!save())error(L"快捷键已应用，但设置文件写入失败。重启后将恢复上次保存的设置。");
             inMenu=false;wake();return true;
         }
-        if(id>=ANIMATION&&id<ANIMATION+AnimationHotkeys::count){
+        if(id>=ANIMATION&&id<ANIMATION+4){
             const int i=int(id-ANIMATION);
             if(!paused&&!inMenu&&available[i]){motion.perform(i);wake();}
             return true;
@@ -366,7 +375,7 @@ class Companion {
         AppendMenuW(m,sound?MF_CHECKED:MF_STRING,SOUND,L"开启叫声");
         AppendMenuW(m,paused?MF_GRAYED:MF_STRING,SHOW,L"打个招呼");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-        for(int i=0;i<AnimationHotkeys::count;++i)if(available[i])
+        for(int i=0;i<4;++i)if(available[i])
             AppendMenuW(m,paused?MF_GRAYED:MF_STRING,ANIMATION+i,hotkeys.menuLabel(i,paused).c_str());
         if(sprites.has(Stretch1,Stretch13))
             AppendMenuW(m,paused?MF_GRAYED:MF_STRING,STRETCH,L"伸懒腰揉眼睛");
@@ -402,7 +411,9 @@ class Companion {
         switch(msg){
         case WM_HOTKEY:{
             const int i=self->hotkeys.action(w,l);
-            if(i>=0)self->command(ANIMATION+i);
+            if(i>=0&&self->available[i]&&!self->paused&&!self->inMenu){
+                pet::playAction(self->motion,i);self->wake();
+            }
             return 0;
         }
         case WM_INPUT:self->mouseEvent(l);break;

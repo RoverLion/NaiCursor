@@ -2,13 +2,17 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #include <array>
+#include <cstdint>
+#include "../src/animation_actions.h"
 
 // Register only explicit accelerators. No system-wide keyboard event monitor.
 namespace tc {
-inline constexpr int actionCount = 4;
+inline constexpr int actionCount = pet::actionCount;
+static_assert(actionCount<=64);
+using ActionMask=std::uint64_t;
 inline constexpr UInt32 signature = 0x5441494C; // TAIL
 inline NSString *actionName(int id) {
-    return @[@"惊鸿一瞥", @"捧腹大笑", @"听到了，听到了", @"竖中指"][id];
+    return [NSString stringWithUTF8String:pet::actionName(id)];
 }
 inline NSArray<NSString *> *modLabels() {
     return @[@"关闭", @"⌃ ⇧", @"⌥ ⇧", @"⌘ ⇧", @"⌃ ⌥", @"⌘ ⌥", @"⌘ ⌃", @"⌃ ⌥ ⇧", @"⌘ ⌥ ⇧"];
@@ -38,7 +42,11 @@ struct Combo {
     }
 };
 using Bindings = std::array<Combo, actionCount>;
-inline constexpr Bindings defaults = {{{1,1},{1,2},{1,3},{1,4}}};
+inline constexpr Bindings defaults = []{
+    Bindings b{};
+    for(int i=0;i<4;++i)b[i]={1,i+1};
+    return b;
+}();
 inline int conflict(const Bindings &map) {
     for (int i=0;i<actionCount;++i) {
         const auto &b=map[i];
@@ -52,7 +60,7 @@ inline int conflict(const Bindings &map) {
 class Shortcuts {
     EventHotKeyRef refs[actionCount]{};
     EventHandlerRef handler=nullptr;
-    unsigned enabled=0;
+    ActionMask enabled=0;
     void releaseAll() {
         for (auto &ref:refs) {
             if (ref) UnregisterEventHotKey(ref);
@@ -63,7 +71,7 @@ class Shortcuts {
         int failed=-1;
         for (int i=0;i<actionCount;++i) {
             auto combo=bindings[i];
-            if (!combo.mod || !(enabled&(1u<<i))) continue;
+            if (!combo.mod || !(enabled&(ActionMask(1)<<i))) continue;
             EventHotKeyID hk{signature, UInt32(i+1)};
             if (!handler || RegisterEventHotKey(codes[combo.key],modifiers[combo.mod],hk,
                     GetApplicationEventTarget(),0,&refs[i])!=noErr) {
@@ -77,9 +85,9 @@ public:
     Bindings saved=defaults;
     void start(EventHandlerUPP callback, void *owner) {
         NSArray *stored=[NSUserDefaults.standardUserDefaults arrayForKey:@"Bindings"];
-        if (stored.count==actionCount) {
-            Bindings candidate{};
-            for (int i=0;i<actionCount;++i) {
+        if (stored.count==actionCount || stored.count==4) {
+            Bindings candidate=defaults;
+            for (int i=0;i<int(stored.count);++i) {
                 if (![stored[i] isKindOfClass:NSNumber.class]) {candidate=defaults;break;}
                 int v=[stored[i] intValue];
                 candidate[i]={v/keyCount,v%keyCount};
@@ -89,13 +97,13 @@ public:
         EventTypeSpec pressed{kEventClassKeyboard,kEventHotKeyPressed};
         InstallApplicationEventHandler(callback,1,&pressed,owner,&handler);
     }
-    void enable(unsigned mask) {
+    void enable(ActionMask mask) {
         if (mask==enabled) return;
         releaseAll();
         enabled=mask;
         bind(saved);
     }
-    bool unavailable(int i) const { return (enabled&(1u<<i)) && saved[i].mod && !refs[i]; }
+    bool unavailable(int i) const { return (enabled&(ActionMask(1)<<i)) && saved[i].mod && !refs[i]; }
     NSString *apply(const Bindings &next) {
         int i=conflict(next);
         if (i>=0) return [NSString stringWithFormat:@"「%@」的组合重复，请重新选择。",actionName(i)];

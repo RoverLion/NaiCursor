@@ -17,7 +17,7 @@ inline int pixel(CGFloat n) {return int(std::lround(n));}
 enum Command { Pause=1, Eco, Sound, VolumeOn, Call, Open, Reload, Settings, Quit,
                Choose, Size=20, Action=30, Extra=40 };
 static_assert(Action+pet::Motion::stretchAction<Extra);
-static_assert(pet::Motion::stretchAction==actionCount); // Menu only, after the four shortcuts.
+static_assert(pet::Motion::stretchAction==4);
 inline NSString *title(NSString *pack) {
     return [pack isEqualToString:@"Nailoong"] ? @"奶蛙" : pack;
 }
@@ -227,6 +227,17 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
 }
 - (BOOL)canPlay:(int)i {
     if (_paused) return NO;
+    if (i>=pet::baseActions) {
+        switch(i-pet::baseActions) {
+            case 0:case 1:case 2:case 4:case 5:return _sprites->has(pet::Idle,pet::Arc2);
+            case 3:return _sprites->has(pet::Guard,pet::Guard);
+            case 6:return _sprites->has(pet::Hear1,pet::Hear4);
+            case 7:case 8:return _sprites->has(pet::Sit1,pet::Lie4);
+            case 9:return _sprites->has(pet::Idle,pet::Idle);
+        }
+        return NO;
+    }
+    if (i>=5) return pet::hasAction(i)&&_sprites->complete();
     switch (i) {
         case 0:return _sprites->has(pet::Stare,pet::Glance);
         case 1:return _sprites->has(pet::Grin,pet::LaughFold)&&_sprites->has(pet::Slap,pet::Side);
@@ -238,13 +249,13 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
 }
 - (void)play:(int)i {
     if (![self canPlay:i]) return;
-    _motion.perform(i);
+    pet::playAction(_motion,i);
     [self wake];
 }
 - (void)updateShortcuts {
-    unsigned available=0;
+    tc::ActionMask available=0;
     for (int i=0;i<tc::actionCount;++i)
-        if ([self canPlay:i]) available|=1u<<i;
+        if ([self canPlay:i]) available|=tc::ActionMask(1)<<i;
     _shortcuts.enable(available);
 }
 - (NSMenuItem *)add:(NSMenu *)menu title:(NSString *)title command:(int)cmd check:(BOOL)checked {
@@ -284,7 +295,7 @@ static OSStatus hotkey(EventHandlerCallRef next, EventRef event, void *owner) {
     [self add:menu title:@"开启叫声" command:tc::Sound check:_sound];
     [self add:menu title:@"打个招呼" command:tc::Call check:NO].enabled=!_paused;
     [menu addItem:NSMenuItem.separatorItem];
-    for (int i=0;i<tc::actionCount;++i) {
+    for (int i=0;i<4;++i) {
         NSString *key=_shortcuts.unavailable(i)?@"快捷键冲突":_shortcuts.saved[i].description();
         NSString *title=tc::actionName(i);
         if (key.length) title=[NSString stringWithFormat:@"%@     %@",title,key];
