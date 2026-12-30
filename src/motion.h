@@ -30,6 +30,8 @@ class Motion {
     Ms lastInput=noLaugh,workMs=0,stretchAt=noLaugh;
     bool stretchPack=false;
     bool extraPack=false,lateNight=false,lockedEyes=false,waitForMove=false;
+    int eyeX=0,eyeY=0;
+    Ms eyeRelease=0;
     PointerGestures pointer;
     scenes::Playback show;
     Ms pressedAt=0,lastClick=noLaugh,lastShake=noLaugh;
@@ -47,6 +49,8 @@ class Motion {
     int wakeStage=0, wakeStride=1;
     double raised=0;
     int queued=0;
+    int baseQueued=-1,basePreview=-1;
+    Ms baseStart=0,baseEnd=0;
     Ms laughAt=noLaugh,glanceAt=noLaugh;
     double x=0,y=0,step=0,side=-1,leg=0,effort=0,lift=0,shift=0,lean=0,alpha=255;
     int lastX=0,lastY=0,targetSide=-1,dir=0,turns=0,downX=0,downY=0;
@@ -365,6 +369,7 @@ public:
     }
     void middle(Ms now){
         if(!extraPack||dragging||held)return;
+        basePreview=-1;
         mouseWork(now);activity(now);cancelScene();punches=0;
         play(scenes::CrossArms,standUp(now,true));
     }
@@ -387,6 +392,7 @@ public:
         else if(index==3&&expanded&&!(effect==Finger1&&before<until))queued=Finger1;
         else if(index==stretchAction&&stretchPack)queued=Stretch1;
     }
+    void previewBase(int index){if(index>=0&&index<10)baseQueued=index;}
     void listen(){if(hearPack)queued=Hear1;}
     void setIdlePacks(bool laughs,bool looks){
         laughPack=laughs;lookPack=looks;
@@ -398,6 +404,7 @@ public:
     }
     void cancelHold(){held=false;dragging=false;}
     void action(Ms now,int which,int duration){
+        basePreview=-1;
         cancelScene();
         const Ms ready=standUp(now,true);
         activity(now);scroll=0;recover=0;pendingWheel=0;
@@ -449,6 +456,7 @@ public:
     }
     void wheel(Ms now,int delta){
         if(!delta||dragging)return;
+        basePreview=-1;
         mouseWork(now);
         // A wheel over a system mixer triggers both raw input and Core Audio.
         // Allow the matching volume event to arrive before lowering the arms.
@@ -475,9 +483,35 @@ public:
             pendingWheel=0;until=0;
             wheel(now,delta);
         }
-        const double dt=double(std::clamp<Ms>(now-before,1,50));
+        // A sleeping renderer may not have produced a frame for minutes. Its
+        // first input frame must not integrate that idle time as movement.
+        const Ms frameGap=now-before;
+        const double dt=double(frameGap>100?8:std::clamp<Ms>(frameGap,1,40));
         int dx=mx-lastX,dy=my-lastY;
         const double travel=std::hypot(double(dx),double(dy));
+        if(basePreview>=0&&travel>2){basePreview=-1;stepUntil=0;}
+        if(basePreview>=0&&now>=baseEnd){
+            if(basePreview>=7)standUp(now,false);
+            basePreview=-1;activity(now);
+        }
+        if(baseQueued>=0){
+            const int which=baseQueued;baseQueued=-1;
+            queued=0;
+            waitForMove=true;
+            if(which<=1){
+                action(now,Idle,0);
+                basePreview=which;baseStart=began;baseEnd=baseStart+1800;
+                stepUntil=baseEnd;gripAt=baseStart;
+            }else if(which==2)action(now,Tap,expanded?255:220);
+            else if(which==3)action(now,Guard,690);
+            else if(which==4||which==5)wheel(now,which==4?120:-120);
+            else if(which==6)action(now,Call,525);
+            else if(which==9)action(now,Idle,1200);
+            else {
+                action(now,Idle,0);
+                basePreview=which;baseStart=began;baseEnd=baseStart+3000+(which==8?1120:0);
+            }
+        }
         if(show.id&&now>=show.end()){
             show={};manual=false;
             // A long clip returns to Idle before the first seated key.
@@ -497,8 +531,14 @@ public:
         if(extraPack&&!queued&&!held&&!show.id&&!wakeStage&&now>=until&&!scroll&&!pendingWheel&&
            !watchingIdle)
             signal=pointer.update(now,mx,my,size,bounds.l,bounds.t,bounds.r,bounds.b);
-        const bool eyes=((signal==scenes::EyeFollow&&!pointer.orbitGaze())||signal==scenes::Reversals)&&restIndex(pose)==0;
+        const bool gazeSignal=((signal==scenes::EyeFollow&&!pointer.orbitGaze())||signal==scenes::Reversals)&&restIndex(pose)==0;
+        // A fast departure must release the body immediately, even while the
+        // gesture classifier is still holding its gaze hint.
+        if(lockedEyes&&(travel>std::max(7.,size*.12)||
+           std::hypot(double(mx-eyeX),double(my-eyeY))>size*.34))eyeRelease=now+260;
+        const bool eyes=gazeSignal&&now>=eyeRelease;
         if(eyes&&!lockedEyes){
+            eyeX=mx;eyeY=my;
             x+=side*shift*size;y-=lift*size;
             lift=shift=lean=0;
             turning=false;leg=0;stepUntil=0;
@@ -540,17 +580,9 @@ public:
                     }
                 }
             }
-            // Rate limit *phase*, never the position. Even a full-screen flick
-            // cannot skip a leg pose. During a push only the feet keep stepping.
+            // Keep the phase across pauses and reversals. Resetting the foot
+            // on every new packet made short movements repeatedly start alike.
             if(!eyes&&!show.id&&!previewJitter&&(travel>=2||now<stepUntil||dragging||now-active<95)){
-                if(!expanded){
-                    if(now>=stepUntil)step=0;
-                    const double stride=std::min(travel/size*3.1,dt*(dragging?.013:.015));
-                    step=std::fmod(step+stride,4.);
-                }else if(now>=stepUntil){
-                    pace=0;
-                    if(!dragging)step=0;
-                }
                 stepUntil=now+(expanded&&dragging?126:88);
             }
             if(!previewJitter)activity(now);
@@ -565,6 +597,7 @@ public:
             show={};stepUntil=0;
         }
         if(queued){
+            basePreview=-1;
             cancelScene();punches=0;
             // Choosing a tray command often leaves the pointer in a corner.
             // Do not follow the selected action with an unsolicited peek.
@@ -582,7 +615,7 @@ public:
         }
         lastX=mx;lastY=my;before=now;
         const auto age=now-active;
-        if(!checked&&!held&&!show.id&&age>=3000){
+        if(!checked&&!held&&!show.id&&basePreview<0&&age>=3000){
             checked=true;
             if(age<3300)chooseIdle(now,std::uniform_int_distribution<int>(0,99)(rng));
         }
@@ -613,16 +646,13 @@ public:
         const auto turn=static_cast<unsigned char>(turning?std::lround(255*smooth(double(now-turned)/70.)):255);
         if(turn==255)turning=false;
         const bool special=now<until, walking=now<stepUntil;
-        const bool pushing=dragging&&!(special&&effect==Call);
-        if(expanded){
-            // Smooth stride velocity, never mouse position. Ease to rest on the
-            // current foot and resume that phase even after a prolonged hold.
-            const double speed=std::min(travel/(size*dt)*(pushing?2.8:3.3),pushing?.0105:.013);
-            if(walking){
-                ease(pace,speed,dt,travel>0?27.:42.,.00002);
-                step=std::fmod(step+std::min(.47,dt*pace),4.);
-            }else pace=0;
-        }
+        const bool pushing=(dragging||basePreview==1)&&!(special&&effect==Call);
+        // Integrate a smoothed stride velocity on the display clock. The
+        // position and the gait have independent time constants.
+        const double speed=basePreview>=0&&basePreview<=1?(pushing?.0105:.013):
+            walking?std::min(travel/(size*dt)*(pushing?2.8:3.3),pushing?.0105:.013):0.;
+        ease(pace,speed,dt,travel>0?24.:36.,.00002);
+        if(pace>0)step=std::fmod(step+std::min(.48,dt*pace),4.);
         const bool reach=!wakeStage&&(pushing||(special&&effect==Tap));
         const int radius=size/2+1;
         ease(effort,reach?1.:0.,dt,28);
@@ -637,10 +667,17 @@ public:
         else{
             // A shorter lag at high speed avoids a catch-up snap after a flick.
             double tau=dragging?4.:(expanded?16.-9.*smooth(travel/dt/1.5):23.-12.*smooth(travel/dt/1.35));
-            ease(x,ax,dt,tau,.35);ease(y,ay,dt,tau,.35);
+            const double dxTarget=ax-x,dyTarget=ay-y;
+            const double distance=std::hypot(dxTarget,dyTarget);
+            const double fraction=distance?std::min(1.-std::exp(-dt/tau),
+                std::max(3.,size*.065)*dt/distance):0.;
+            x+=dxTarget*fraction;y+=dyTarget*fraction;
+            if(std::hypot(ax-x,ay-y)<.35){x=ax;y=ay;}
         }
         fresh=false;
         int desired=Idle;
+        int gaitFrom=-1;
+        double gaitMix=0;
         double rise=0,slide=0,angle=0;
         bool resting=false;
         unsigned sceneWait=0;
@@ -695,6 +732,14 @@ public:
                 const int i=desired==Grab?-1:desired>=Drive1?4+desired-Drive1:desired-Push1;
                 if(i>=0)rise=(contact[i]-40.)/144.+.46*std::sin(angle*pi/180.);
             }else if(walking)rise=.014*std::sin(pi*step);
+        }else if(basePreview>=7&&now>=baseStart){
+            const Ms t=now-baseStart;
+            if(detailedRest){
+                if(basePreview==8&&t>=restKeys[seated].end)
+                    desired=descend(t-restKeys[seated].end,true);
+                else desired=descend(t,false);
+            }else desired=basePreview==8&&t>=800?Sleep:Sit;
+            resting=true;
         }else if(scroll)desired=scrollPose(now,rise,slide,angle);
         else if(charging){
             const auto t=now-pressedAt-chargeDelay;
@@ -805,6 +850,19 @@ public:
             }
         }
 
+        // Interpolate adjacent contact/passing frames using the continuous
+        // stride phase, rather than restarting a timed blend at every key.
+        if(expanded&&walking&&!show.id&&!special&&!scroll&&!charging&&
+           ((pushing&&!heavy&&desired!=Grab)||(!pushing&&desired==stepPose(false)))){
+            const bool pushGait=pushing;
+            const double key=step*2.;
+            gaitFrom=stepPose(pushGait);
+            const double next=std::fmod((std::floor(key)+1.)*.5,4.);
+            constexpr int run[]={Step1,Stride1,Step2,Stride2,Step3,Stride3,Step4,Stride4};
+            constexpr int push[]={Push1,Drive3,Push2,Drive4,Push3,Drive1,Push4,Drive2};
+            desired=(pushGait?push:run)[int(next*2.)%8];
+            gaitMix=smooth(key-std::floor(key));
+        }
         // Keep trajectory and angular momentum independent from pose changes,
         // including a reversal or a click midway through a wheel gesture.
         ease(lift,rise,dt,26);
@@ -841,6 +899,7 @@ public:
             else if(pose>=Cheer1||pose==Call)blend=47;
             else blend=62;
         }
+        if(gaitFrom>=0){prev=gaitFrom;restMix=gaitMix;}
         const double u=restMix>=0?restMix:blend?smooth(double(now-changed)/blend):1.;
         const auto mix=static_cast<unsigned char>(std::max(1L,std::lround(255*u)));
         int px=clampAxis(bounds.l,bounds.r,radius,std::lround(x+side*shift*size));
