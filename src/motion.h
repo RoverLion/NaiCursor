@@ -42,6 +42,10 @@ class Motion {
     bool guardPack=false,restPack=false,hearPack=false,arms=false;
     bool expanded=false,transitions=false,detailedRest=false,manual=false;
     double pace=0,strokeX=0,strokeY=0,priorX=0,priorY=0,sideVelocity=0,load=0;
+    bool gaitActive=false;
+    Ms gaitEntered=0;
+    double gaitPhase=0;
+    int gaitEntryPose=Idle;
     int anchorX=0,anchorY=0;
     Ms coolDown=0,gripAt=0;
     Ms heardAt=noLaugh,chargeUntil=0,riseAt=0,riseEnd=0,turned=0,holdAt=0;
@@ -534,8 +538,9 @@ public:
         const bool gazeSignal=((signal==scenes::EyeFollow&&!pointer.orbitGaze())||signal==scenes::Reversals)&&restIndex(pose)==0;
         // A fast departure must release the body immediately, even while the
         // gesture classifier is still holding its gaze hint.
-        if(lockedEyes&&(travel>std::max(7.,size*.12)||
-           std::hypot(double(mx-eyeX),double(my-eyeY))>size*.34))eyeRelease=now+260;
+        if(lockedEyes&&((travel>std::max(8.,size*.18)&&travel/dt>1.05)||
+           (signal!=scenes::Reversals&&std::hypot(double(mx-eyeX),double(my-eyeY))>size*.62)))
+            eyeRelease=now+260;
         const bool eyes=gazeSignal&&now>=eyeRelease;
         if(eyes&&!lockedEyes){
             eyeX=mx;eyeY=my;
@@ -852,8 +857,17 @@ public:
 
         // Interpolate adjacent contact/passing frames using the continuous
         // stride phase, rather than restarting a timed blend at every key.
-        if(expanded&&walking&&!show.id&&!special&&!scroll&&!charging&&
-           ((pushing&&!heavy&&desired!=Grab)||(!pushing&&desired==stepPose(false)))){
+        const bool gaitWanted=expanded&&walking&&!show.id&&!special&&!scroll&&!charging&&
+            ((pushing&&!heavy&&desired!=Grab)||(!pushing&&desired==stepPose(false)));
+        if(gaitWanted&&!gaitActive){
+            gaitActive=true;gaitEntered=now;gaitPhase=step;gaitEntryPose=desired;
+        }
+        if(!gaitWanted)gaitActive=false;
+        if(gaitWanted&&now-gaitEntered<55){
+            // Blend from the actual previous composite before entering the
+            // cycle. Holding the first phase avoids a jump on the next key.
+            step=gaitPhase;desired=gaitEntryPose;
+        }else if(gaitWanted){
             const bool pushGait=pushing;
             const double key=step*2.;
             gaitFrom=stepPose(pushGait);
@@ -871,6 +885,7 @@ public:
         if(desired!=pose){
             prev=pose;pose=desired;changed=now;
             if(restMix>=0)blend=0;
+            else if(gaitWanted&&now-gaitEntered<55)blend=55;
             else if(wakeStage)blend=wakeStride==1?38:28;
             else if(transitions&&pose>=SitUp1&&pose<=SitUp4)blend=pose==SitUp1?122:158;
             else if(transitions&&prev==SitUp4&&pose==Sit)blend=185;
